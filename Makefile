@@ -1,7 +1,7 @@
 # sloperinaGZ (source: src/ootgz): the native (in-game) build. See docs/BUILDING.md.
 #
 #   make            build bin/subsdk9 and one bin/<build id>.ips per supported game
-#   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/)
+#   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
 #   make clean
 #
 # Needs devkitA64 (DEVKITPRO set) and a host C compiler; ./docker-make runs this Makefile in
@@ -64,7 +64,7 @@ FORCE:
 
 $(OBJDIR)/%.o: $(SRCDIR)/%.c $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -I$(OBJDIR) -c $< -o $@
-$(OBJDIR)/menus.o: $(OBJDIR)/build_info.h
+$(OBJDIR)/menus.o $(OBJDIR)/memfile.o: $(OBJDIR)/build_info.h
 $(OBJDIR)/%.o: $(SRCDIR)/%.S | $(OBJDIR)
 	$(CC) $(ASFLAGS) -c $< -o $@
 $(BINDIR)/ootgz.elf: $(patsubst $(SRCDIR)/%,$(OBJDIR)/%.o,$(basename $(SSRC) $(CSRC))) $(LDSCRIPT) | $(BINDIR)
@@ -79,9 +79,19 @@ $(PATCHES): $(OBJDIR)/host/mkips | $(BINDIR)
 $(OBJDIR) $(BINDIR):
 	mkdir -p $@
 
-$(OBJDIR)/host/mkips: $(HOSTDIR)/mkips.c $(SRCDIR)/z64hd.h $(SRCDIR)/z64hd_builds.h $(SRCDIR)/ootgz_version.h
+# every u32 member of struct z64hd_build, as F(name): mkips checks each build fills them all (z64hd.h)
+$(OBJDIR)/host/z64hd_fields.h: $(SRCDIR)/z64hd.h
 	mkdir -p $(@D)
-	$(HOSTCC) -std=c11 -O2 -Wall -o $@ $<
+	awk '/^struct z64hd_build \{/ { on = 1; next } on && /^\};/ { on = 0 } \
+	  on && match($$0, /^[ \t]*uint32_t[ \t]+[a-z0-9_]+;/) { \
+	    f = substr($$0, RSTART, RLENGTH); sub(/^[ \t]*uint32_t[ \t]+/, "", f); sub(/;$$/, "", f); \
+	    printf "F(%s)\n", f; n++ } \
+	  END { if (n < 10) exit 1 }' $< > $@.tmp && mv $@.tmp $@
+
+$(OBJDIR)/host/mkips: $(HOSTDIR)/mkips.c $(OBJDIR)/host/z64hd_fields.h $(SRCDIR)/z64hd.h $(SRCDIR)/z64hd_builds.h \
+                      $(SRCDIR)/ootgz_version.h
+	mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -I$(OBJDIR)/host -o $@ $<
 
 # the PC preview of the game's-style panels (src/host/nativepreview.c): run it with the game's RomFS folder
 NATIVEUI_SRC = $(HOSTDIR)/nativepreview.c $(HOSTDIR)/gpuui_stub.c $(SRCDIR)/gamefile.c $(SRCDIR)/zstd.c $(SRCDIR)/gamefont.c $(SRCDIR)/nativeui.c
@@ -95,15 +105,19 @@ $(OBJDIR)/host/nativepreview: $(NATIVEUI_SRC) $(HDRS)
 #   atmosphere/exefs_patches/$(NAME)/<build id>.ips
 # Lichii / Eden: load/<program id>/sloperinaGZ/exefs/{subsdk9,<build id>.ips}
 # exefs/: add subsdk9 to exefs and apply the matching .ips to main.
+# console/exefs/: same module in the subsdk1 slot, with the matching patches.
 dist: all
 	rm -rf $(DISTDIR)
 	mkdir -p $(DISTDIR)/atmosphere/contents/$(PROGRAM_ID)/exefs \
 	         $(DISTDIR)/atmosphere/exefs_patches/$(NAME) \
-	         $(DISTDIR)/lichii/load/$(PROGRAM_ID)/$(NAME)/exefs $(DISTDIR)/exefs
+	         $(DISTDIR)/lichii/load/$(PROGRAM_ID)/$(NAME)/exefs $(DISTDIR)/exefs \
+	         $(DISTDIR)/console/exefs
 	cp $(BINDIR)/$(SUBSDK) $(DISTDIR)/atmosphere/contents/$(PROGRAM_ID)/exefs/
 	cp $(PATCHES) $(DISTDIR)/atmosphere/exefs_patches/$(NAME)/
 	cp $(BINDIR)/$(SUBSDK) $(PATCHES) $(DISTDIR)/lichii/load/$(PROGRAM_ID)/$(NAME)/exefs/
 	cp $(BINDIR)/$(SUBSDK) $(PATCHES) $(DISTDIR)/exefs/
+	cp $(BINDIR)/$(SUBSDK) $(DISTDIR)/console/exefs/subsdk1
+	cp $(PATCHES) $(DISTDIR)/console/exefs/
 	# the SD card: the translation template (tools/lang_template.py), sd:/sloperinaGZ/lang/
 	mkdir -p $(DISTDIR)/sd/$(NAME)/lang && cp lang/template.json $(DISTDIR)/sd/$(NAME)/lang/
 

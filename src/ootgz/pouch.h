@@ -12,6 +12,9 @@ bool pouch_remove_now(const char *item);
 bool ui_refresh_now(uintptr_t vtable_off); /* virtual method 98 of the screen with that vtable */
 uintptr_t ui_find_screen(uintptr_t vtable_off); /* the UI manager's screen with that vtable (open), or 0 */
 bool hud_refresh_now(void);
+/* Put Link's gear on as PlayerStatus.Equip* say (the game's full re-apply, as its nodes call it on the pouch
+ * manager), then redraw the HUD (item buttons). */
+bool gear_reapply_now(void);
 int32_t pouch_stock(const char *item);     /* PouchData.<item>.StockNum, or -1 */
 
 /* Queued operations. */
@@ -23,6 +26,9 @@ extern const char *const ocarina_names[3];
 int  pouch_ocarina(void);     /* the choice shown: pending one while queued, else what Link holds */
 void pouch_set_ocarina(int choice);
 void pouch_unequip(uint32_t str_slot, const char *item); /* take worn gear off Link */
+bool pouch_equip_shield_now(const char *item);           /* debugging: wear that shield (remote equip) */
+/* debugging (remote button): an item button's choice (murmur3), and with choice put that item on it */
+bool pouch_button(int slot, const char *choice, uint32_t *was);
 void pouch_refresh_screen(uintptr_t vtable_off);
 void pouch_clear_buttons(const char *choice);            /* take an item off the item buttons */
 void pouch_clear_buttons_cancel(const char *choice);     /* stop doing so (item given back) */

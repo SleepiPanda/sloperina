@@ -54,7 +54,7 @@ static bool look_up(void)
   if (api.looked)
     return api.usable;
   api.looked = true;
-  uintptr_t sdk = got_module_of((uintptr_t)&fs_open); /* an sdk function this module imports */
+  uintptr_t sdk = sdfs_sdk_module();
   if (!sdk) {
     log_printf("keyboard: sdk module not found; sloperinaGZ's own keyboard instead"); /* not menu text */
     return false;

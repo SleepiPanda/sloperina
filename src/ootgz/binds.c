@@ -9,28 +9,36 @@
 #include "sys.h"
 
 const command_info_t command_info[CMD_COUNT] = {
-  [CMD_MENU] = { "show/hide menu", CMD_GROUP_MENU, true },
-  [CMD_RETURN] = { "return from menu", CMD_GROUP_MENU, true },
-  [CMD_BACK] = { "back", CMD_GROUP_MENU, false },
-  [CMD_UP] = { "menu up", CMD_GROUP_MENU, true },
-  [CMD_DOWN] = { "menu down", CMD_GROUP_MENU, true },
-  [CMD_LEFT] = { "menu left", CMD_GROUP_MENU, true },
-  [CMD_RIGHT] = { "menu right", CMD_GROUP_MENU, true },
-  [CMD_SELECT] = { "menu select", CMD_GROUP_MENU, true },
-  [CMD_ADVANCE] = { "frame advance", CMD_GROUP_FRAME_ADVANCE, false },
+  [CMD_MENU] = { "show/hide menu", CMD_GROUP_MENU, true, false },
+  [CMD_RETURN] = { "return from menu", CMD_GROUP_MENU, true, false },
+  [CMD_BACK] = { "back", CMD_GROUP_MENU, false, false },
+  [CMD_UP] = { "menu up", CMD_GROUP_MENU, true, false },
+  [CMD_DOWN] = { "menu down", CMD_GROUP_MENU, true, false },
+  [CMD_LEFT] = { "menu left", CMD_GROUP_MENU, true, false },
+  [CMD_RIGHT] = { "menu right", CMD_GROUP_MENU, true, false },
+  [CMD_SELECT] = { "menu select", CMD_GROUP_MENU, true, false },
+  [CMD_ADVANCE] = { "frame advance", CMD_GROUP_FRAME_ADVANCE, false, false },
   [CMD_RUN] = { "run again", CMD_GROUP_FRAME_ADVANCE, false, true },
-  [CMD_SAVEPOS] = { "save position", CMD_GROUP_LINK, false },
-  [CMD_LOADPOS] = { "load position", CMD_GROUP_LINK, false },
-  [CMD_RAGDOLL] = { "ragdoll", CMD_GROUP_LINK, false },
-  [CMD_LEVITATE] = { "levitate on/off", CMD_GROUP_LINK, false },
-  [CMD_RISE] = { "levitate up", CMD_GROUP_LINK, false },
-  [CMD_SINK] = { "levitate down", CMD_GROUP_LINK, false },
-  [CMD_HOVER] = { "levitate hold height", CMD_GROUP_LINK, false },
-  [CMD_WATCHES] = { "show/hide watches", CMD_GROUP_WATCHES, false },
-  [CMD_TIMER] = { "start/stop timer", CMD_GROUP_WATCHES, false },
-  [CMD_RESET_TIMER] = { "reset timer", CMD_GROUP_WATCHES, false },
-  [CMD_RESET_LAG] = { "reset lag counter", CMD_GROUP_WATCHES, false },
-  [CMD_RESET_JS] = { "reset jump height", CMD_GROUP_WATCHES, false },
+  [CMD_SAVEPOS] = { "save position", CMD_GROUP_LINK, false, false },
+  [CMD_LOADPOS] = { "load position", CMD_GROUP_LINK, false, false },
+  [CMD_RAGDOLL] = { "ragdoll", CMD_GROUP_LINK, false, false },
+  [CMD_LEVITATE] = { "levitate on/off", CMD_GROUP_LINK, false, false },
+  [CMD_RISE] = { "levitate up", CMD_GROUP_LINK, false, false },
+  [CMD_SINK] = { "levitate down", CMD_GROUP_LINK, false, false },
+  [CMD_HOVER] = { "levitate hold height", CMD_GROUP_LINK, false, false },
+  [CMD_RELOAD_MAP] = { "reload map", CMD_GROUP_SCENE, false, false },
+  [CMD_END_CUTSCENE] = { "end cutscene", CMD_GROUP_SCENE, false, false },
+  [CMD_MEMFILE_SAVE] = { "save memfile", CMD_GROUP_MEMFILES, false, false },
+  [CMD_MEMFILE_LOAD] = { "load memfile", CMD_GROUP_MEMFILES, false, false },
+  [CMD_MEMFILE_NEXT] = { "next memfile slot", CMD_GROUP_MEMFILES, false, false },
+  [CMD_MEMFILE_PREV] = { "previous memfile slot", CMD_GROUP_MEMFILES, false, false },
+  [CMD_WATCHES] = { "show/hide watches", CMD_GROUP_WATCHES, false, false },
+  [CMD_TIMER] = { "start/stop timer", CMD_GROUP_WATCHES, false, false },
+  [CMD_RESET_TIMER] = { "reset timer", CMD_GROUP_WATCHES, false, false },
+  [CMD_RESET_LAG] = { "reset lag counter", CMD_GROUP_WATCHES, false, false },
+  [CMD_RESET_JS] = { "reset jump height", CMD_GROUP_WATCHES, false, false },
+  [CMD_TITLE] = { "return to title screen", CMD_GROUP_DEBUG, false, false },
+  [CMD_FREECAM] = { "free camera on/off", CMD_GROUP_DEBUG, false, false },
 };
 
 /* their keys: bind_<key>= in the settings file, {key} in menu text (not menu text) */
@@ -52,20 +60,30 @@ const char *const command_keys[CMD_COUNT] = {
   [CMD_RISE] = "rise", /* not menu text */
   [CMD_SINK] = "sink", /* not menu text */
   [CMD_HOVER] = "hover", /* not menu text */
+  [CMD_RELOAD_MAP] = "reload_map", /* not menu text */
+  [CMD_END_CUTSCENE] = "end_cutscene", /* not menu text */
+  [CMD_MEMFILE_SAVE] = "memfile_save", /* not menu text */
+  [CMD_MEMFILE_LOAD] = "memfile_load", /* not menu text */
+  [CMD_MEMFILE_NEXT] = "memfile_next", /* not menu text */
+  [CMD_MEMFILE_PREV] = "memfile_prev", /* not menu text */
   [CMD_WATCHES] = "watches", /* not menu text */
   [CMD_TIMER] = "timer", /* not menu text */
   [CMD_RESET_TIMER] = "reset_timer", /* not menu text */
   [CMD_RESET_LAG] = "reset_lag", /* not menu text */
   [CMD_RESET_JS] = "reset_jump", /* not menu text */
+  [CMD_TITLE] = "title", /* not menu text */
+  [CMD_FREECAM] = "freecam", /* not menu text */
 };
 
-const char *const command_group_names[CMD_GROUPS] = { "menu", "frame advance", "link", "watches and timer" };
+const char *const command_group_names[CMD_GROUPS] = {
+  "menu", "frame advance", "link", "scene", "memfiles", "watches and timer", "debug",
+};
 
 /* input.h's bit numbers */
 enum {
   B_A = 0, B_B = 1, B_X = 2, B_Y = 3, B_L3 = 4, B_R3 = 5, B_L = 6, B_R = 7, B_ZL = 8, B_ZR = 9,
   B_PLUS = 10, B_MINUS = 11, B_DLEFT = 12, B_DUP = 13, B_DRIGHT = 14, B_DDOWN = 15,
-  B_RS_DOWN = 23, N_BUTTONS = 26,
+  B_RS_UP = 21, B_RS_DOWN = 23, N_BUTTONS = 26,
 };
 /* their names: the words nativeui.c draws as glyphs (not menu text: the same in every language) */
 static const char *const button_names[N_BUTTONS] = {
@@ -88,8 +106,13 @@ static const uint32_t defaults[CMD_COUNT] = {
   [CMD_ADVANCE] = B1(B_L), [CMD_RUN] = B2(B_L, B_L3),
   [CMD_SAVEPOS] = B2(B_R, B_DUP), [CMD_LOADPOS] = B2(B_R, B_DDOWN), [CMD_RAGDOLL] = B1(B_R3),
   [CMD_LEVITATE] = B1(B_L3), [CMD_RISE] = B1(B_X), [CMD_SINK] = B1(B_B), [CMD_HOVER] = B1(B_R3),
+  [CMD_RELOAD_MAP] = BIND_NONE, [CMD_END_CUTSCENE] = BIND_NONE, /* no buttons of their own: for whoever wants them */
+  [CMD_MEMFILE_SAVE] = BIND_NONE, [CMD_MEMFILE_LOAD] = BIND_NONE,
+  [CMD_MEMFILE_NEXT] = BIND_NONE, [CMD_MEMFILE_PREV] = BIND_NONE,
   [CMD_WATCHES] = B2(B_R, B_DRIGHT), [CMD_TIMER] = B3(B_R, B_A, B_DLEFT), [CMD_RESET_TIMER] = B3(B_R, B_B, B_DLEFT),
   [CMD_RESET_LAG] = B3(B_R, B_B, B_DRIGHT), [CMD_RESET_JS] = B3(B_R, B_A, B_DRIGHT),
+  [CMD_TITLE] = BIND_NONE, /* leaves play: only for whoever gives it buttons */
+  [CMD_FREECAM] = B2(B_R, B_RS_UP), /* as the menu's R + rs-down, the other way */
 };
 
 uint32_t binds[CMD_COUNT];
@@ -199,6 +222,9 @@ static uint32_t held_now;
 
 void binds_set_enabled(command_t cmd, bool enabled) { disabled[cmd] = !enabled; }
 
+/* frames a command given by binds_fire still reads as held: this one, and those asked for */
+static uint16_t fired[CMD_COUNT];
+
 void binds_update(uint32_t held, uint32_t pressed, uint32_t released)
 {
   held_now = held;
@@ -271,18 +297,35 @@ void binds_update(uint32_t held, uint32_t pressed, uint32_t released)
     pressed_now[i] = active_frames[i] == 1;
     repeat_now[i] = pressed_now[i] || (active_frames[i] > REPEAT_FIRST && (active_frames[i] - REPEAT_FIRST) %
                                                                               REPEAT_EVERY == 1);
+    if (fired[i])
+      fired[i]--;
   }
+}
+
+void binds_fire(command_t cmd, int hold_frames)
+{
+  if ((int)cmd < 0 || cmd >= CMD_COUNT)
+    return;
+  if (hold_frames < 0)
+    hold_frames = 0;
+  if (hold_frames > UINT16_MAX - 1)
+    hold_frames = UINT16_MAX - 1;
+  pressed_now[cmd] = true;
+  repeat_now[cmd] = true;
+  fired[cmd] = (uint16_t)(1 + hold_frames);
 }
 
 bool cmd_pressed(command_t cmd) { return pressed_now[cmd]; }
 bool cmd_repeat(command_t cmd) { return repeat_now[cmd]; }
-bool cmd_active(command_t cmd) { return active_frames[cmd] > 0; }
+bool cmd_active(command_t cmd) { return active_frames[cmd] > 0 || fired[cmd]; }
 bool cmd_cancelled(command_t cmd) { return cancelled_now[cmd]; }
 uint32_t cmd_mask(command_t cmd) { return bind_mask(binds[cmd]); }
 
 bool cmd_held(command_t cmd)
 {
   uint32_t mask = cmd_mask(cmd);
+  if (fired[cmd])
+    return true;
   return binds_enabled && !disabled[cmd] && mask && (held_now & mask) == mask;
 }
 

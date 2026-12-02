@@ -131,8 +131,21 @@ SPAWN_LABELS = {"GanonCastleEntrance_FromInside": "from inside ganon's castle",
                 "KakarikoWindmill_GraveYardSide": "windmill (from graveyard)",
                 "GraveYard_KakarikoWindmillSide": "from kakariko windmill",
                 "Graveyard_Adult/4": "in front of dampe"}
-# spawns left out of the menu: the same place as another ('<map>/<spawn>')
-HIDDEN_SPAWNS = {"Graveyard_Adult/5", "Graveyard_Adult/6"}  # as 4: in front of dampe
+# spawns left out of the menu ('<map>/<spawn>'): the same place as another, or a start point the map's layout
+# doesn't have (the map named in the comment has it, and lists it too)
+HIDDEN_SPAWNS = {"Graveyard_Adult/5", "Graveyard_Adult/6",  # as 4: in front of dampe
+                 "HyruleCastle/GanonCastleEntrance",  # GanonCastle
+                 "GanonCastle/HyruleCastle_Entrance",  # HyruleCastle
+                 "GerudoValley_Child/GerudoValley_FromGerudoFortress",  # GerudoValley_Adult
+                 "Graveyard_Child/GraveYard_KakarikoWindmillSide",  # Graveyard_Adult
+                 "HountedWasteland_Child/HountedWasteland_FromGerudoFortress",  # HountedWasteland_Adult
+                 "HyruleField_Adult/Market_FrontOfHyruleCastle",  # Market_Child
+                 "HyruleField_Child/GerudoFortress_FromGerudoValley",  # GerudoFortress_Adult
+                 "HyruleField_Child/GerudoFortress_FromHountedWasteland",  # GerudoFortress_Adult
+                 "KakarikoVillage_Child/KakarikoWindmill_GraveYardSide",  # KakarikoVillage_Adult(_Alternative)
+                 "ZoraFountain_Adult/ZoraFountain_FromInsideJabuJabuBelly",  # ZoraFountain_Child
+                 "ZoraFountain_Child/ZoraFountain_FromIceCavern",  # ZoraFountain_Adult
+                 "ZoraFountain_Child/ZoraFountain_FromIceCavern_Backdoor"}  # ZoraFountain_Adult
 # warp menu categories, indexed like data.h's WC_* enum
 CATEGORIES = ["overworld (child)", "overworld (adult)", "dungeons", "boss & battle rooms", "other"]
 WC_CHILD, WC_ADULT, WC_DUNGEON, WC_BOSS, WC_OTHER = range(len(CATEGORIES))
@@ -187,9 +200,9 @@ def category(name):
         return WC_DUNGEON
     if name.endswith("Stage") or name in ("BossRushIntervalRoom", "FinalBattleField"):
         return WC_BOSS
-    if name.endswith("_Child"):
+    if name.endswith("_Child") or name == "HyruleCastle":  # HyruleCastle makes Link a child on entry
         return WC_CHILD
-    if "_Adult" in name or name in ("HyruleCastle", "GanonCastle"):
+    if "_Adult" in name or name == "GanonCastle":
         return WC_ADULT
     return WC_OTHER
 
@@ -382,8 +395,9 @@ def write_story(out, story):
         out.write(f"static const char *const stages_{i}[] = {{ " + stages + " };")
     out.write("const quest_t data_quests[] = {")
     for i, (hash_hex, quest) in enumerate(quests):
-        out.write(f"  {{ {c_string(quest_label(quest['name']))}, {int(hash_hex, 16):#010x}, {len(quest['stages'])}, "
-                  f"stages_{i} }},")
+        key = murmur3(quest["name"].removeprefix("Step_"))  # the ChallengeMgr's name for the quest (FINDINGS 9.13)
+        out.write(f"  {{ {c_string(quest_label(quest['name']))}, {int(hash_hex, 16):#010x}, {key:#010x}, "
+                  f"{len(quest['stages'])}, stages_{i} }},")
     out.end_array("data_quests")
     guides = story["action_guides"]
     guide_hashes = ", ".join(f"{int(hash_hex, 16):#010x}" for hash_hex in guides.values())
@@ -521,6 +535,106 @@ def write_airwalls(out, airwall_maps, prefix="air", what="walls"):
     return walls, maps
 
 
+def write_rails(out, rail_maps):
+    """The paths NPCs walk (rails.json, from tools/rails.py): per map, its Guide rails, each a run of points
+    (data_rail_points: position, the way to face there, the frames waited there), and who walks each
+    (data_rail_owners: the actors linked to it, by instance id).
+
+    Returns (rails, maps)."""
+    out.write("")
+    out.write("const railpoint_t data_rail_points[] = {")
+    rails, maps, n_points, all_rails = [], [], 0, []
+    for name in sorted(rail_maps):
+        first_rail = len(rails)
+        for rail in rail_maps[name]:
+            all_rails.append(rail)
+            first = n_points
+            for x, y, z, yaw, wait in rail["points"]:
+                out.write(f"  {{ {c_vec3([x, y, z])}, {c_float(yaw)}, {c_float(wait)} }},")
+                n_points += 1
+            rails.append((first, n_points - first, 1 if rail["closed"] else 0))
+        maps.append((name, first_rail, len(rails) - first_rail))
+    out.write("};")
+    out.write("const rail_t data_rails[] = {")
+    for first, count, closed in rails:
+        out.write(f"  {{ {first}, {count}, {closed} }},")
+    out.write("};")
+    out.write("const railmap_t data_railmaps[] = {")
+    for name, first, count in maps:
+        out.write(f"  {{ {c_string(name)}, {first}, {count} }},")
+    out.end_array("data_railmaps", blank_line=False)
+    # who walks each: the actors linked to it (their instance id), sorted for a binary search
+    owners = sorted((int(instance), index) for index, rail in enumerate(all_rails)
+                    for instance, _name in rail.get("owners", []))
+    out.write("const railowner_t data_rail_owners[] = {")
+    for instance, index in owners:
+        out.write(f"  {{ 0x{instance:016x}ull, {index} }},")
+    out.end_array("data_rail_owners", blank_line=False)
+    return rails, maps
+
+
+INTERACT_SHAPES = {"fan": 0, "cylinderfan": 1, "sphere": 2, "box": 3}  # interact_area_t shape (data.h)
+
+
+def write_interactions(out, actors, doors):
+    """Where Link can talk to or act on each actor (interactions.json, from tools/interactions.py): per actor (sorted
+    by name, for a binary search), its clients (an action, lock-on only or not), each with the areas that must all
+    hold.
+
+    Returns the actors written."""
+    out.write("")
+    out.write("const interact_area_t data_interact_areas[] = {")
+    clients, rows, n_areas = [], [], 0
+    for name in sorted(actors):
+        first_client = len(clients)
+        for client in actors[name]:
+            first_area = n_areas
+            for area in client["areas"]:
+                lo, hi = area.get("min", [0, 0, 0]), area.get("max", [0, 0, 0])
+                # sized: the actor's own model box is added in game (tools/interactions.py)
+                numbers = ", ".join(c_float(area.get(key, 0)) for key in ("radius", "margin", "angle", "top", "bottom"))
+                out.write(f"  {{ {INTERACT_SHAPES[area['shape']]}, {1 if area['from_link'] else 0}, "
+                          f"{1 if area.get('sized') else 0}, {numbers}, {c_vec3(lo)}, {c_vec3(hi)} }},")
+                n_areas += 1
+            clients.append((client["action"], client["lock_on"], first_area, n_areas - first_area))
+        rows.append((name, first_client, len(clients) - first_client))
+    out.write("};")
+    out.write("const interact_client_t data_interact_clients[] = {")
+    for action, lock_on, first, count in clients:
+        out.write(f"  {{ {c_string(action)}, {1 if lock_on else 0}, {first}, {count} }},")
+    out.write("};")
+    out.write("const interact_actor_t data_interact_actors[] = {")
+    for name, first, count in rows:
+        door = (doors or {}).get(name) or {}
+        out.write(f"  {{ {c_string(name)}, {first}, {count}, {c_float(door.get('radius', 0))}, "
+                  f"{int(door.get('wait', 0))} }},")
+    out.end_array("data_interact_actors", blank_line=False)
+    return rows
+
+
+PLACE_KINDS = {"room": "PLACE_ROOM", "grotto": "PLACE_GROTTO", "interior": "PLACE_INTERIOR"}
+
+
+def write_places(out, place_maps):
+    """The explorer's places (places.json, from tools/places.py): per map, its rooms, grottos and interiors, each
+    with its label and the point it's at: data_places, data_placemaps. Returns (places, maps)."""
+    out.write("")
+    out.write("const place_t data_places[] = {")
+    places, maps = [], []
+    for name in sorted(place_maps):
+        first = len(places)
+        for place in place_maps[name]:
+            out.write(f"  {{ {c_string(place['label'])}, {PLACE_KINDS[place['kind']]}, {c_vec3(place['pos'])} }},")
+            places.append(place)
+        maps.append((name, first, len(places) - first))
+    out.write("};")
+    out.write("const airmap_t data_placemaps[] = {")
+    for name, first, count in maps:
+        out.write(f"  {{ {c_string(name)}, {first}, {count} }},")
+    out.end_array("data_placemaps", blank_line=False)
+    return places, maps
+
+
 def murmur3(text):
     """MurmurHash3_x86_32, seed 0: the game's field and Enum choice hashes (src/ootgz/gamedata.c)."""
     data, mask = text.encode(), 0xFFFFFFFF
@@ -570,6 +684,35 @@ def write_flag_names():
     print(f"src/ootgz/flagnames.c: {len(names)} flag names, {len(choices)} Enum choices")
 
 
+SESSION_TYPES = ("Bool", "Int", "UInt", "Float", "Enum", "String64", "Vector3")
+# Unsaved fields that are the game's machinery (its sequence, menus, messages, shops, event requests), not the
+# world: a memfile never writes them. By name prefix, then anywhere in the name.
+SESSION_SKIP_PREFIXES = ("Sequence_", "System_", "UI_", "DebugParam", "ActionGuide_", "Shop_", "Scrub_Business_Temp",
+                         "SelectedSaveDataListBtnIndex", "IsSkipRetrySequence", "SkipChangeSceneGameDataReset",
+                         "IsUnvisiblePlayerStatusScreen", "IsEnableUseAmiibo", "WaitEquip_", "IsOcarinaEvent_",
+                         "PlayerStatus.HasToSetInvincibleAfterLoad", "GameOver", "Event_", "Test_", "UIApp",
+                         "DontShowLocation", "IsPlayerDead", "PlayerDeadReason", "IsGameOver", "IsBossBattle")
+SESSION_SKIP_WORDS = ("ForMessage", "Request", "PlayingEvent", "EventFlowTerminate", "Temporary", "TempTime", "Demo")
+
+
+def write_session_fields():
+    """src/ootgz/memfilefields.c: the unsaved fields a memfile also restores (memfile.c, memfilefields.h): named ones
+    the game doesn't save to the slot (save file -1), including area-scoped battle/room/gimmick flags, excluding
+    engine/UI/sequence machinery (above). Sorted by hash for a binary search."""
+    fields = [f for f in read_json("gamedata_fields.json")
+              if f.get("n") and f["t"] in SESSION_TYPES and f.get("s") == -1
+              and not f["n"].startswith(SESSION_SKIP_PREFIXES) and not any(w in f["n"] for w in SESSION_SKIP_WORDS)]
+    names = sorted({int(f["h"], 16): f["n"] for f in fields}.items())
+    lines = ["/* Generated by tools/gendata.py from gamedata_fields.json. Don't edit by hand. */",
+             '#include "memfilefields.h"', "",
+             f"const int memfilefields_count = {len(names)};",
+             "const memfilefield_t memfilefields[] = {"]
+    lines += [f"  {{ 0x{h:08x}u, {c_string(n)} }}," for h, n in names]
+    lines += ["};"]
+    (ROOT / "src/ootgz/memfilefields.c").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"src/ootgz/memfilefields.c: {len(names)} session fields")
+
+
 def main():
     field_hashes = read_json("field_hashes.json")
     extra = read_json("extra_fields.json")
@@ -579,7 +722,7 @@ def main():
     out = DataWriter(field_hashes, extra)
 
     out.lines += ["/* Generated by tools/gendata.py from field_hashes.json, extra_fields.json, story.json,",
-                  " * warps.json, airwalls.json and exits.json. Don't edit by hand. */", '#include "data.h"', '#include "gamedata.h"', "",
+                  " * warps.json, airwalls.json, exits.json, places.json, rails.json and interactions.json. Don't edit by hand. */", '#include "data.h"', '#include "gamedata.h"', "",
                   "#define NULL ((void *)0)", ""]
     write_items(out)
     write_quest_status(out)
@@ -588,6 +731,10 @@ def main():
     maps, spawns = write_warps(out, warps, starters)
     walls, airwall_maps = write_airwalls(out, read_json("airwalls.json")["maps"])
     exits, exit_maps = write_airwalls(out, read_json("exits.json")["maps"], prefix="exit")
+    places, place_maps = write_places(out, read_json("places.json")["maps"])
+    rails, rail_maps = write_rails(out, read_json("rails.json")["maps"])
+    interactions = read_json("interactions.json")
+    interacting = write_interactions(out, interactions["actors"], interactions.get("doors"))
 
     missing = [title for kind, title in ITEM_SCREEN if kind in ("owned",) and title not in out.fields]
     missing += [title for title in GEAR if title not in out.fields]
@@ -595,8 +742,11 @@ def main():
         sys.exit(f"missing fields: {missing}")
     (ROOT / "src/ootgz/data.c").write_text("\n".join(out.lines) + "\n", encoding="utf-8")
     print(f"src/ootgz/data.c: {len(maps)} maps, {len(spawns)} spawns, {len(quests)} quests, "
-          f"{len(walls)} air walls in {len(airwall_maps)} maps, {len(exits)} loading zones in {len(exit_maps)} maps")
+          f"{len(walls)} air walls in {len(airwall_maps)} maps, {len(exits)} loading zones in {len(exit_maps)} maps, "
+          f"{len(places)} places in {len(place_maps)} maps, {len(rails)} paths in {len(rail_maps)} maps, "
+          f"{len(interacting)} actors with interactions")
     write_flag_names()
+    write_session_fields()
 
 
 if __name__ == "__main__":

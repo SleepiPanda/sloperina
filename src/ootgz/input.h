@@ -34,6 +34,8 @@ extern bool input_block_game;
 /* The same, for a module's own short operation (savebackup.c's Load list refresh): kept apart from
  * input_block_game, which the menu sets and clears. */
 extern bool input_hold_game;
+/* The same while debug > free camera has the sticks (freecam.c). */
+extern bool input_freecam_game;
 /* Buttons the game never sees (e.g. L while levitate is on). */
 extern uint32_t input_hide_from_game;
 /* given to the game on top of the controller until cleared (frame advance's buffered input) */
@@ -41,6 +43,13 @@ extern bool input_force_active;
 extern uint32_t input_force_buttons;
 extern bool input_force_sticks[2];       /* left, right: use the values below */
 extern int32_t input_force_stick[4];     /* lx, ly, rx, ry */
+/* the same, from a script (remote.h): its own, as frame advance clears the ones above every frame */
+extern bool input_remote_active;
+extern uint32_t input_remote_buttons;
+extern bool input_remote_sticks[2];
+extern int32_t input_remote_stick[4];
+/* given to the game even while the above block it (title.c backing out of the game's menus with B) */
+extern uint32_t input_title_buttons;
 /* Point main's nn::hid imports at our wrappers (module init); returns 0 or a message. */
 const char *input_hook_game(uintptr_t main_base);
 

@@ -1,5 +1,7 @@
 #include "gamedata.h"
 
+#include <string.h>
+
 #include "sys.h"
 #include "z64hd.h"
 
@@ -54,19 +56,17 @@ static const struct {
 #define MAX_FIELD_COUNT     0x10000
 #define MAX_HASH_TABLE_SIZE 0x100000
 
-
-static uint32_t type_entry_off[GD_NTYPES]; /* offset of each type entry in the manager; 0 = not found */
+static const uint32_t type_offsets[GD_NTYPES] = {
+  [GD_INT]   = Z64HD_GD_INT_TYPE,
+  [GD_BOOL]  = Z64HD_GD_BOOL_TYPE,
+  [GD_FLOAT] = Z64HD_GD_FLOAT_TYPE,
+  [GD_ENUM]  = Z64HD_GD_ENUM_TYPE,
+};
 
 void *gd_manager(void)
 {
   uintptr_t holder = sys_ptr(MAIN(z64hd_game->gd_mgr_ptr));
   return (void *)(holder ? sys_ptr(holder) : 0);
-}
-
-void gd_reset(void)
-{
-  for (int i = 0; i < GD_NTYPES; i++)
-    type_entry_off[i] = 0;
 }
 
 static bool type_plausible(const gd_type_t *type)
@@ -80,38 +80,27 @@ static bool type_plausible(const gd_type_t *type)
          sys_mapped((uintptr_t)type->objects, 8, SYS_PERM_R | SYS_PERM_W);
 }
 
-/* The manager's type entry for `kind`: Int at its fixed offset, the others found by vtable
- * (the offset is cached). */
+/* The manager's type entry for `kind`, at its fixed offset. */
 static gd_type_t *find_type_entry(gd_kind_t kind)
 {
+  if (kind >= GD_NTYPES)
+    return 0;
   uint8_t *mgr = gd_manager();
   if (!mgr)
     return 0;
-  if (kind == GD_INT)
-    return type_plausible((gd_type_t *)(mgr + Z64HD_GD_INT_TYPE)) ?
-           (gd_type_t *)(mgr + Z64HD_GD_INT_TYPE) : 0;
-  const uint32_t vtable_offsets[GD_NTYPES] = {
-    [GD_BOOL] = z64hd_game->vt_bool_type,
-    [GD_FLOAT] = z64hd_game->vt_float_type,
-    [GD_ENUM] = z64hd_game->vt_enum_type,
-  };
-  uintptr_t vtable = MAIN(vtable_offsets[kind]);
-  if (!sys_mapped((uintptr_t)mgr, Z64HD_GD_TYPES_SCAN + sizeof(gd_type_t), SYS_PERM_R))
+  gd_type_t *type = (gd_type_t *)(mgr + type_offsets[kind]);
+  if (!type_plausible(type))
     return 0;
-  if (type_entry_off[kind]) {
-    gd_type_t *type = (gd_type_t *)(mgr + type_entry_off[kind]);
-    if (type->vtable == vtable && type_plausible(type))
-      return type;
-    type_entry_off[kind] = 0;
+  if (kind != GD_INT) {
+    const uint32_t vtable_offsets[GD_NTYPES] = {
+      [GD_BOOL]  = z64hd_game->vt_bool_type,
+      [GD_FLOAT] = z64hd_game->vt_float_type,
+      [GD_ENUM]  = z64hd_game->vt_enum_type,
+    };
+    if (type->vtable != MAIN(vtable_offsets[kind]))
+      return 0;
   }
-  for (uint32_t offset = 0; offset < Z64HD_GD_TYPES_SCAN; offset += 8) {
-    gd_type_t *type = (gd_type_t *)(mgr + offset);
-    if (type->vtable == vtable && type_plausible(type)) {
-      type_entry_off[kind] = offset;
-      return type;
-    }
-  }
-  return 0;
+  return type;
 }
 
 gd_type_t *gd_type(gd_kind_t kind)
@@ -141,6 +130,24 @@ static uint32_t *gd_lookup(const gd_type_t *type, uint32_t hash)
     slot = slot + 1 >= type->table_size ? 0 : slot + 1;
   } while (slot != start);
   return 0;
+}
+
+gd_type_t *gd_type_at(uint32_t offset)
+{
+  uint8_t *mgr = gd_manager();
+  if (!mgr || offset > 0x1000u)
+    return 0;
+  gd_type_t *t = (gd_type_t *)(mgr + offset);
+  return type_plausible(t) ? t : 0;
+}
+
+bool gd_type_index(const gd_type_t *type, uint32_t hash, uint32_t *index)
+{
+  const uint32_t *pair = type ? gd_lookup(type, hash) : 0;
+  if (!pair || pair[1] >= type->count)
+    return false;
+  *index = pair[1];
+  return true;
 }
 
 /* The value of field `hash` of type `kind` (its copy follows it), or 0. */
@@ -236,6 +243,39 @@ bool gd_set_enum(uint32_t hash, uint32_t value)
   if (v)
     v[0] = v[1] = value;
   return v != 0;
+}
+
+#define GD_VEC3_TYPE_OFF 0x3C8u
+#define GD_VEC3_STRIDE   0x40u
+#define GD_VEC3_VAL_OFF  0x24u
+
+bool gd_get_vec3(uint32_t hash, float v[3])
+{
+  const gd_type_t *t = gd_type_at(GD_VEC3_TYPE_OFF);
+  uint32_t index = 0;
+  if (!t || !v || !gd_type_index(t, hash, &index))
+    return false;
+  uintptr_t src = (uintptr_t)(t->objects + (size_t)index * GD_VEC3_STRIDE + GD_VEC3_VAL_OFF);
+  if (!sys_mapped(src, 12, SYS_PERM_R))
+    return false;
+  memcpy(v, (const void *)src, 12);
+  return true;
+}
+
+bool gd_set_vec3(uint32_t hash, const float v[3])
+{
+  const gd_type_t *t = gd_type_at(GD_VEC3_TYPE_OFF);
+  uint32_t index = 0;
+  if (!t || !v || !gd_type_index(t, hash, &index))
+    return false;
+  if (!sys_mapped((uintptr_t)t->objects, (size_t)t->count * GD_VEC3_STRIDE, SYS_PERM_R | SYS_PERM_W))
+    return false;
+  if (t->count > 1 && sys_ptr((uintptr_t)t->objects) != sys_ptr((uintptr_t)t->objects + GD_VEC3_STRIDE))
+    return false;
+  uintptr_t dst = (uintptr_t)(t->objects + (size_t)index * GD_VEC3_STRIDE + GD_VEC3_VAL_OFF);
+  memcpy((void *)dst, v, 12);
+  memcpy((void *)(dst + 12), v, 12);
+  return true;
 }
 
 /* --- String64 ---------------------------------------------------------------------------- */
@@ -334,6 +374,21 @@ bool gd_game_pausing(void)
 
 #define GD_MENU_SCREEN 0x578D41E1u      /* unnamed Enum: None, ItemMenu, ..., WorldMap, ..., GameOver */
 #define GD_MENU_SCREEN_NONE 0xB6EEDE09u /* murmur3("None") */
+
+const char *gd_menu_screen_name(void)
+{
+  static const char *const names[] = { "None", "ItemMenu", "EquipmentMenu", "CollectMenu", "SystemMenu", "Save",
+                                       "Load", "Option", "ActionGuide", "ToTitle", "WorldMap", "DungeonMap",
+                                       "FieldMap", "UnopenMap", "ChallengeMenu", "ChallengeMenuFullScreen",
+                                       "ImportantMenu", "Ocarina", "Title", "Loading", "GameOver" };
+  uint32_t screen;
+  if (!gd_get_enum(GD_MENU_SCREEN, &screen))
+    return 0;
+  for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+    if (murmur3(names[i]) == screen)
+      return names[i];
+  return "?";
+}
 
 bool gd_game_menu_screen(void)
 {

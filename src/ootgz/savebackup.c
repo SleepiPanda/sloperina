@@ -75,27 +75,14 @@ static char location_key[64];
 #define STAMP_LEN 96            /* "2026-11-15_21-30-05 - Inside Ganondorf's Castle", with room to spare */
 #define RESTORE_SKIP "option.sav" /* the options: not part of a save, left as they are on a restore */
 
-/* nn::fs's directory types (the SDK's layout) */
-typedef struct { void *handle; } fs_dir_t;
-typedef struct {
-  char name[769];
-  uint8_t pad0[3];
-  int8_t type;                  /* 0 directory, 1 file */
-  uint8_t pad1[3];
-  int64_t size;
-} fs_dir_entry_t;
-enum { FS_ENTRY_DIRECTORY = 0, FS_ENTRY_FILE = 1, FS_OPEN_DIR_ALL = 3 };
-
 typedef nn_result_t (*commit_fn)(const char *mount);
 typedef nn_result_t (*open_dir_fn)(fs_dir_t *out, const char *path, int mode);
 typedef nn_result_t (*read_dir_fn)(int64_t *count, fs_dir_entry_t *entries, fs_dir_t dir, int64_t max);
 typedef void (*close_dir_fn)(fs_dir_t dir);
-typedef nn_result_t (*delete_tree_fn)(const char *path);
 
 static open_dir_fn open_dir;
 static read_dir_fn read_dir;
 static close_dir_fn close_dir;
-static delete_tree_fn delete_tree;
 
 /* main's two commit imports: what each wrapper calls (got_hook) */
 static void *next_commit_save, *next_commit;
@@ -265,7 +252,7 @@ static void copy_tree(const char *from, const char *to, int depth)
 /* Delete the oldest backups (their names sort by date) past SAVE_BACKUPS_KEPT. */
 static void trim_backups(void)
 {
-  if (!delete_tree)
+  if (!sdfs_can_delete_tree())
     return;
   fs_dir_t dir;
   if (open_dir(&dir, BACKUP_DIR, FS_OPEN_DIR_ALL) != 0)
@@ -283,7 +270,7 @@ static void trim_backups(void)
         oldest = i;
     char path[PATH_LEN];
     join(path, BACKUP_DIR, folder_names[oldest]);
-    delete_tree(path);
+    fs_delete_tree(path);
     memcpy(folder_names[oldest], folder_names[n - 1], STAMP_LEN);
   }
 }
@@ -364,8 +351,8 @@ static bool make_backup(const char *mount, int kind, uint32_t screen, const char
   join(to, dir, stamp);
   /* two saves in one second (an autosave, then the save screen's), or an archive of the same number and name in
    * the same minute: the later one replaces it */
-  if (delete_tree)
-    delete_tree(to);
+  if (sdfs_can_delete_tree())
+    fs_delete_tree(to);
   error[0] = 0;
   files_copied = 0;
   bytes_copied = 0;
@@ -444,8 +431,8 @@ static void back_up(const char *mount)
                         : make_backup(mount, kind, screen, 0, 0, true);
   if (made) {
     join(path, numbered ? dir : BACKUP_DIR, last_stamp);
-    if (same_save && delete_tree && compare_names(last_auto, path)) /* the same save's first commit */
-      delete_tree(last_auto);
+    if (same_save && sdfs_can_delete_tree() && compare_names(last_auto, path)) /* the same save's first commit */
+      fs_delete_tree(last_auto);
     if (numbered && !(same_save && last_auto_number == number))
       __atomic_store_n(&next_number, number + 1, __ATOMIC_RELEASE);
     memcpy(last_auto, path, sizeof(last_auto));
@@ -475,15 +462,14 @@ static nn_result_t commit_wrap(const char *mount)
 
 const char *savebackup_hook_game(uintptr_t main_base)
 {
-  uintptr_t sdk = got_module_of((uintptr_t)&fs_open); /* an sdk function this module imports */
+  uintptr_t sdk = sdfs_sdk_module();
   if (!sdk)
     return hook_error = "sdk module not found"; /* not menu text */
-  open_dir = (open_dir_fn)got_export(sdk, "_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci");
-  read_dir = (read_dir_fn)got_export(sdk, "_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl");
-  close_dir = (close_dir_fn)got_export(sdk, "_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE");
-  delete_tree = (delete_tree_fn)got_export(sdk, "_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc");
-  if (!open_dir || !read_dir || !close_dir)
+  if (!sdfs_directory_init())
     return hook_error = "nn::fs directory functions not found in the sdk"; /* not menu text */
+  open_dir = fs_open_dir;
+  read_dir = fs_read_dir;
+  close_dir = fs_close_dir;
   void *commit_save = got_export(sdk, "_ZN2nn2fs14CommitSaveDataEPKc");
   sdk_commit_save = (commit_fn)commit_save;
   void *commit = got_export(sdk, "_ZN2nn2fs6CommitEPKc");
@@ -577,7 +563,7 @@ static const char *unavailable(void)
     return "save backups are unavailable (see the log)";
   if (!settings_sd())
     return "no SD card access";
-  if (!sdk_commit_save || !delete_tree)
+  if (!sdk_commit_save || !sdfs_can_delete_tree())
     return "the game's save functions weren't found";
   return 0;
 }
@@ -879,7 +865,7 @@ bool savebackup_delete_folder(void)
   }
   char path[PATH_LEN];
   archive_path(path, browsing);
-  nn_result_t r = delete_tree(path);
+  nn_result_t r = fs_delete_tree(path);
   __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
   if (r != 0) {
     log_printf("save archive: couldn't delete the folder %s (0x%x)", path, (unsigned)r);
@@ -919,6 +905,7 @@ bool savebackup_delete_folder(void)
 #define CAP_REQUEST 0x8D                  /* u8: bit 0, a load is asked for */
 #define CAP_EXISTS 0x8E                   /* u8: a save is in the normal list (set as its entries are read) */
 #define CAP_LOADED 4
+#define CAP_MQ_MODE 0x91              /* which six slots the menus show */
 #define RELOAD_GIVE_UP (30 * GAME_FPS) /* from when the reading starts */
 #define LOAD_LIST_LIST 0x2B0          /* the Load list screen's list (0: not built) */
 #define HIDE_FRAMES 3                 /* rows hidden this long before their pictures are freed: the GPU's done */
@@ -1085,7 +1072,11 @@ static void start_reading(uint8_t *m)
   if (start_partial(m))
     return;
   typedef void (*mgr_fn)(void *);
+  /* The 1.0.0 empty routine also clears the list's Master Quest selector.
+   * A caption refresh must preserve the current mode, as 1.1.1 already does. */
+  uint8_t mq_mode = m[CAP_MQ_MODE];
   MAIN_FN(mgr_fn, z64hd_game->caption_empty)(m); /* every entry emptied: state 0, which the request needs */
+  m[CAP_MQ_MODE] = mq_mode;
   *(volatile int32_t *)(m + CAP_LATEST) = -1;     /* the newest restored save is the latest */
   reload_step = RELOAD_ASKING;
   reload_frames = 0;
@@ -1260,7 +1251,7 @@ bool savebackup_delete(int i)
   char name[STAMP_LEN], path[PATH_LEN];
   snprintf(name, sizeof(name), "%s", savebackup_archive_name(i));
   join(path, list_path, name);
-  nn_result_t r = delete_tree(path);
+  nn_result_t r = fs_delete_tree(path);
   __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
   if (r != 0) {
     log_printf("save archive: couldn't delete %s (0x%x)", path, (unsigned)r);

@@ -14,13 +14,11 @@ Everything sloperinaGZ can do, menu by menu. New to it? Start with the [usage gu
   - [2.3 Scene](#23-scene)
   - [2.4 Cheats](#24-cheats)
   - [2.5 Inventory](#25-inventory)
-  - [2.6 Equips](#26-equips)
-  - [2.7 Watches](#27-watches)
-  - [2.8 Save management](#28-save-management)
-  - [2.9 Story](#29-story)
-  - [2.10 Debug](#210-debug)
-  - [2.11 Settings](#211-settings)
-  - [2.12 About](#212-about)
+  - [2.6 Watches](#26-watches)
+  - [2.7 Save / memfile management](#27-save--memfile-management)
+  - [2.8 Debug](#28-debug)
+  - [2.9 Settings](#29-settings)
+  - [2.10 About](#210-about)
 - [3 On the screen](#3-on-the-screen)
 - [4 About frame advance](#4-about-frame-advance)
 - [5 Settings file](#5-settings-file)
@@ -45,7 +43,7 @@ emulators alike. Open the menu with **R + right stick down**.
 | **R + D-pad left** or **B** | Back one menu (closes the menu at the top) |
 
 While the menu is open the game doesn't see the controller. These are the defaults, as gz's: every one of them, and
-every shortcut below, can be changed in **settings > rebind commands** ([2.11.4](#2114-rebind-commands)). The menu's hints and the
+every shortcut below, can be changed in **settings > rebind commands** ([2.9.4](#294-rebind-commands)). The menu's hints and the
 controls at its foot show the buttons as they're bound.
 
 ### 1.2 Reading the menu
@@ -73,36 +71,77 @@ With the menu closed (the defaults; **settings > rebind commands** changes them)
 | **R + A + D-pad right** | Reset **jump height** to FLT_MAX (as after a load: the jumpslash then works at any height) |
 | **R + D-pad up** | Save position: where Link is and which way he faces |
 | **R + D-pad down** | Load position: put Link back there (same map only) |
-| **L3** | Levitate on / off (if enabled, [2.11.2](#2112-levitate)) |
+| **L3** | Levitate on / off (if enabled, [2.9.2](#292-levitate)) |
 | **X / B** held | Levitate up / down; release to hover |
 | **R3** held | Levitate: hold height even if X/B is held |
 | **R3** | Ragdoll (as a bomb hit) when not levitating |
-| **L** | Frame advance (if enabled, [2.11.3](#2113-frame-advance)) |
+| **L** | Frame advance (if enabled, [2.9.3](#293-frame-advance)) |
 | **L + L3** (either order) | Frame advance: run again |
+| **R + right stick up** | Free camera on / off ([2.8](#28-debug)) |
+
+**reload map** and **end cutscene** can be given buttons too (**settings > rebind commands**, under **scene**); they
+have none at first.
 
 ## 2 Menus
 
 ### 2.1 Link
 
+Five submenus (**equips** the last), then **lank / lonk mode**, then under **return** what can only be read: Link's **position** (x, y, z), his **current age**, the **map** and whether he has **hookshot storage** (yes / no; - without a hookshot).
+
+#### 2.1.1 Status
+
 | Item | What it does |
 |---|---|
-| **health** | Link's health in hearts and quarters. D-pad changes it a quarter heart at a time; **L** fills it. |
+| **current health** | Link's health in hearts and quarters. D-pad changes it a quarter heart at a time; **L** fills it. |
 | **heart containers** | 1 to 20. Lowering it below your health lowers your health too. |
 | **rupees** | Up to your wallet's size. **L** fills it. |
-| **age** | **child** or **adult**: what the next **reload map** gives you. |
-| **reload map** | Reloads the map you're in, at the age chosen above. Changing age loads the other age's version of the map and swaps sword and shield with the ones from the other age (adult-only tunics and boots come off a child). |
+| **age** | **child** or **adult**: what the next **reload map** (**scene interaction**) gives you. |
 
-| **save position (R + d-up)** | Remembers where Link is, which way he faces and the map (gz's save position). The first save in an area only finds Link's position in memory ("Locating Link's starting position, please try again"; he's lifted a little while it's tested, as with levitate, and it's quicker while he's moving): press it again once it says it's found him. |
+#### 2.1.2 Scene interaction
+
+| Item | What it does |
+|---|---|
+| **no void outs** | The game never voids Link out, whatever the cause (out-of-bounds ground, a bottomless pit, the fall-down areas in dungeons). He keeps falling instead: levitate, load a position or warp to get back. A void-out already under way when it's ticked still finishes. Off when the game restarts. |
+| **show hookshot hook** | Draws the hookshot in the world, through walls. **Gold** box: the hook while it's out, with a gold line (the chain) from Link's hand. **Grey** cross: where a hook was put away. **Red**: a line from where the shot started to the spot it aimed at, with a cross there, while a shot runs or while storage holds it: that's where a stored shot pulls Link to. |
+| **reload map** | Reloads the map you're in, at the age set in **status**. Changing age loads the other age's version of the map and swaps sword and shield with the ones from the other age (adult-only tunics and boots come off a child). |
+
+#### 2.1.3 Position
+
+| Item | What it does |
+|---|---|
+| **x / y / z** | Link's position, in metres. **d-left** / **d-right** move him along that axis by the **step** (with **L** held, ten steps), from where he is, as **load position** moves him; locked or not (the locks hold him at the new spot). A press while the last move is still settling is dropped. |
+| **step (m)** | How far each press of **x**, **y** or **z** moves him: **0.01**, **0.1**, **1** (to start with) or **10**. |
+| **lock X / lock Y / lock Z** | Hold Link's X (map North/South), Y (height) or Z (map East/West) where he is. They let go after a map change. |
+| **save position (R + d-up)** | Remembers where Link is, which way he faces and the map (gz's save position). Works at the first press, anywhere. |
 | **load position (R + d-down)** | Puts Link back there, facing the same way. Only in the same map. With nothing saved: "No position saved yet". |
-| **ragdoll (R3)** | Knocks Link over and tumbles him backwards: the game's own reaction to a bomb, so he can't attack and doesn't sink while it lasts. He gets up by himself and it unticks then; it can't be cut short. When the game wouldn't take a hit (a map's arrival, an event) it says so and does nothing. On 1.1.1 the game caps the tumble's speed; 1.0 has no cap. |
 
-Under **return**: Link's **position** (x, y, z), his **current age** and the **map**.
+#### 2.1.4 Actions
+
+| Item | What it does |
+|---|---|
+| **ragdoll (R3)** | Knocks Link over and tumbles him backwards: the game's own reaction to a bomb, so he can't attack and doesn't sink while it lasts. He gets up by himself and it unticks then; it can't be cut short. When the game wouldn't take a hit (a map's arrival, an event) it says so and does nothing. On 1.1.1 the game caps the tumble's speed; 1.0 has no cap. |
+| **bomb t-pose** | Turns on the ocarina breath glitch: Link's arms go into a T-pose while he runs holding a bomb. In the game it comes from holding one ocarina note until Link takes a breath (about 4.5 s), and lasts until an idle animation, an attack or a boots change. While ticked it stays on through those. Unticking puts the normal pose back, which also clears the glitch if the ocarina caused it. Checked on 1.1.1 and 1.0.0 as adult Link. |
+| **force hookshot storage** | Gives hookshot storage on purpose: the moment a hookshot or longshot shot starts, Link takes a bomb's medium hit, which cancels the shot before the hook flies. The next shot then skips flying and pulls Link straight towards the spot the cancelled shot aimed at, through walls if it was behind one (on another map it crashes the game). Says "hookshot storage" when it worked. A shot that uses storage isn't hit, so it can be used with this ticked. 1.0.0 only: on 1.1.1 the game lets go when nothing real is hooked, so the option isn't in the menu there. |
+
+#### 2.1.5 Equips
+
+What Link is wearing and holding right now (read only).
+
+#### 2.1.6 Lank / lonk mode (beta)
+
+Beta: it changes the game's own files as the game reads them and in memory. It starts off each time the game starts.
+
+| Item | What it does |
+|---|---|
+| **mode** | **nothing** (Link as the game has him), **lank** (child Link playing the adult's animations, so stretched to adult proportions) or **lonk** (adult Link playing the child's, so squashed to the child's), as in the cutscenes played at the wrong age. |
+| **apply and reload** | Makes the chosen mode the one in force and reloads the map you're in with Link as the mode has him: the child for lank, the adult for lonk, in any map, also one made for the other age (Lank in Gerudo Fortress). The game makes Link anew only when his age changes, so when he already has that age the reload goes through the other age and back (two loads; sword, shield and clothes come back). He ends where he stood. It also sets **warps > override age** to the mode's age, so warps from the menu keep him that way; **nothing** puts that back to disabled and reloads the map at the age it was made for. An exit taken on foot lets the next map decide his age as usual. |
 
 ### 2.2 Warps
 
 | Item | What it does |
 |---|---|
 | **places** | Every map, sorted into **overworld (child)**, **overworld (adult)**, **dungeons**, **boss & battle rooms** and **other**. Pick a map, then a spawn point; you go there straight away with the game's own fade. |
+| **override age** | **disabled** (the map decides, as in the game), **child** or **adult**: the age Link arrives at. Child or adult also works in a map made for the other age (child Link in Gerudo Fortress): the age is set when you warp, sword and shield swapped as by **link > status > age**, and the map's own age switch is held off until the map has loaded. |
 | **cancel warp** | Cancels a warp that's waiting (see below). |
 | **arrival cutscenes** | Arrive with the spawn point's own arrival scene instead of the standard one. |
 
@@ -113,18 +152,22 @@ and you'll come out at the chosen place. Under **return**: the **current** map a
 
 | Item | What it does |
 |---|---|
-| **reload map** | Reloads the current map (at the age set in **link**). |
 | **end cutscene** | Ends the cutscene (or dialogue, chest opening or other event) that's playing. A played-back cutscene is skipped the way the game's own skip does; any other event is cancelled the way the game cancels one. Flags the rest of the event would have set aren't set, so it may play again. |
+| **time of day** | The game's clock: the time now (and whether it's day, 06:00 to 18:00, or night), **hour** and **minute** to set it, **freeze time** to hold it where it is, and **dawn**, **noon**, **dusk** and **midnight** to jump to. It sets the clock the way the game's own `ExecuteWmSetTime` does. Until the story has started the clock (early in a new game it stays at 06:00), setting it does nothing. Freezing isn't saved in the settings. |
+| **explorer** | Go round this map's dungeon rooms, grottos and interiors with the free camera, and go to them. See [2.3.4](#234-explorer). |
 | *collision* | |
 | **environment** | See below. |
 | **void out** | See [2.3.3](#233-void-out). |
 | *save and load* | |
 | **save position** | See [2.3.2](#232-save-position). |
 | *enemies* | |
-| **display enemy health** | A bar with **life/max** over each living enemy within 30 m of Link (red under a quarter); it goes when the enemy reaches 0. Enemies that haven't appeared yet (Wolfos still in the ground, Stalfos before they drop) have none, and none are drawn while the game is paused. In the game's style a bar fades out while its enemy is hidden behind walls or other scenery. |
+| **display enemy health** | A bar with **life/max** over each living enemy within 30 m of Link (red under a quarter); it goes when the enemy reaches 0. Enemies that can't be killed (Deku Scrubs, Bongo Bongo's hands: the game makes them invincible from the start, and gives them its default life of 100) have none. Enemies that haven't appeared yet (Wolfos still in the ground, Stalfos before they drop) have none, and none are drawn while the game is paused. In the game's style a bar fades out while its enemy is hidden behind walls or other scenery. |
 | **display through walls** | Also show the bars of enemies hidden behind the scenery (the game's style). Indented under **display enemy health**. |
+| **reload map** | Reloads the current map (at the age set in **link**). Last, above **return**. |
 
 #### 2.3.1 Environment
+
+Three submenus: **air walls**, **guards** and **actors**.
 
 **air walls**: the map's invisible walls, drawn as outlines over the game.
 
@@ -136,13 +179,106 @@ and you'll come out at the chosen place. Under **return**: the **current** map a
 | **other kinds** | **Violet**: walls that don't touch Link on foot: those for enemies, NPCs, animals, Epona, the camera, bombs and the hookshot, and those that only stop him while he climbs. |
 | **through link** | Also draw them where Link is in front of them (in the game's style they're hidden behind him). |
 
-The two lines under the menu, below **return** and apart from its options, count the walls in this map and those near you, and say whether Link is inside one
+The two lines under the air walls menu, below **return** and apart from its options, count the walls in this map and those near you, and say whether Link is inside one
 (how deep, and which way the game will push him out). Outlines show through the scenery; in the game's style
 Link stays in front of them.
 
+**guards**: its **guard vision** draws, on the ground round each security guard within 60 m of Link (the Gerudo
+fortress's guards, Hyrule Castle's soldiers, the castle courtyard's child soldiers), where it catches him. The
+numbers are the game's own for that guard as it is now, read each frame (FINDINGS 9.36).
+
+- **The cone**: where the guard finds Link. It starts at the guard's head and turns as the head looks round. A Gerudo
+  in daylight: 45° either side, 14 m; a courtyard soldier: 50° either side, 12 m; at night or on horseback the
+  game's other values. Link counts only within the guard's height band (a few metres above or below the head).
+  Where the guard has a further alert sight (the Gerudo, the courtyard soldiers) it's drawn past the cone, fainter.
+  A Hyrule Castle soldier on the engine's ordinary sight: 7.5 m, drawn 90° either side.
+- **What hides Link**: rays from the guard's head across its sight stop at walls, hedges, crates and the like (the
+  collision the guards' own sight rays test), and the cone stops with them.
+- **The ring** round each guard: closer than this (3 m in daylight, 2 m in the dark) it finds Link whichever way it
+  faces.
+- **The colour is what the guard is doing** (its AI's state): **green** searching (on duty, patrolling or looking
+  round), **blue** alerted (it's noticed something), **red** it's caught Link, or Link is inside its sight now;
+  **grey** off duty, so it doesn't catch him.
+
+**patrol paths** (indented under it; on at first): the path each guard walks, in pale yellow: back and forth, or
+round a loop, with a ring where it stops to look round and a tick the way it faces there.
+
+Under them: how many guards are near, how many on duty, and how many are alerted or have caught Link. Hearing isn't
+drawn. In **debug > actors > browse currently loaded actors** each guard has switches of its own (off at first): see
+**actor options** there.
+
+**actors**: its **interaction ranges** draws, in four parts each with its own option under it (all on at first):
+**talk radius** (the filled area where A works), **z-target talk** (the further outline while Z-targeting), **target
+break line** (dashed: where each breaks walking away; it goes with the parts that are on, or both when it's on alone) and
+**door open/close radius** (orange: a swinging door is held open while anyone, Link or an NPC, is within 2 m of it on the side it
+swings to; once nobody is, it closes 135 frames later; bright while Link is holding it). It draws round everything near Link (within 20 m) that he can talk to or act on,
+where he can: an NPC's **Talk** in **cyan**, anything else (a sign's **Check**, **Open Door**, **Open Treasure Box**,
+**Lift**, **Grab**...) in **lilac**, both brighter while Link is in range now. The game's test is a fan in front of
+Link: the actor has to be within its reach (2 m for most NPCs) and within its angle of the way he faces (60° either way
+for most), and within a height band. So the filled disc is where he has to stand, and he has to face it there.
+Some add a shape of the actor's own (a sign: the half in front of it; a shopkeeper: a box in front of his counter;
+a door: a box beside it), and then only where both hold is filled. A darker outline further out: the reach while Z-targeting (3.5 m for most NPCs). The reach is to the actor's edge, so
+its own size is added, read from the actor as the game does (its model's bounds: 0.4 m for a Gerudo guard, so Talk
+comes up at 2.4 m from her), and a box is built out from those bounds (a broad shopkeeper's box is 3.2 m across before
+it's grown). **Dashed**, round each: where it
+breaks as you walk away. Once something has Link's attention its reach holds a little further (its margin, 0.5 m
+for most), and while Z-targeting the way he faces stops mattering: a Gerudo guard's Z-targeted Talk breaks at 4.4 m
+(3.5 + 0.5 + her 0.4, measured walking backwards with ZL held). The bright colour holds until you pass the dashed
+line. The numbers come from each actor's files (tools/interactions.py) and its model; the game also checks things
+not drawn here (a clear line to it, that it's on screen for a Z-targeted one, the story's flags, being on a horse):
+treat them as a guide. **The game's own answer**: a pale diamond on a stem over the actor the A prompt is for right
+now, read from Link's attention (not worked out), and its name on the menu's line (**A: ...**); its areas are drawn
+bright while it is. Without one, a darker diamond over what **ZL** would take for an action (a shopkeeper you have to
+Z-target to talk to), whether ZL is held or not, and **ZL: ...** on the line.
+
+**hitboxes**: the game's own physics shapes round Link and whatever is near him or the camera (within 25 m), read
+from the game every frame, in gz's hit view colours. As in gz, only what can touch something now is drawn: a shape
+the game has switched off (an enemy's bite between bites, Link's sword between swings) isn't, and nor is one the game
+collects no hits for (the castle grounds' wagon horse has one round it that never hurts Link). **show** turns them
+on; under it, each kind has a switch, **off**, **outline** or **fill**:
+- **attack hitboxes** (fill at first): **red** (gz's AT): an attack while it can hit: an enemy's bite or swing, a projectile
+  (a Deku Scrub's nut), a bomb's or bombchu's blast (or a Dodongo's, a bomb flower's...: its 4.3 m sphere, for the
+  one frame the game has it; seen from inside, the view goes red), and Link's own attacks while they can hit: his
+  sword mid-swing, a Deku Nut's flash, Din's Fire, the boomerang in flight (not once it's back in his hand), a
+  slingshot seed or an arrow in flight. The game has a sword swing's live for only a few frames
+  (4 in normal play); under frame advance fewer (1 seen), as the game applies the change that switches it off while
+  frame advance holds it.
+- **bump boxes** (fill at first): **white** (gz's OC): the bodies Link bumps into and pushes against (each
+  character's standing shape, and such as a Wolfos's head), and his own.
+- **invincibility** (fill at first): **purple**: where Link, or an enemy that can be fought, is hit, while it's
+  invincible: Link for about half a second after he's hurt, an enemy while it can't be hurt. (In gz these vanish.)
+- **hurtboxes** (fill at first): **blue** (gz's AC): where Link and the actors can be hit now.
+- **collectables** (fill at first): **gold**: where Link takes a drop by touching it (rupees and tokens, hearts,
+  heart pieces and containers, magic jars, arrow bundles, Deku Nuts, Seeds and Sticks, bomb and bombchu drops,
+  scrub seeds, fairies) and the bugs, fish and butterflies he can catch.
+- **shield guard angle** (on at first): **green**, while Link guards with his shield (and as it takes a blocked
+  hit): a bubble round him at the shield's height, with a cone cut out at his back, its edge ringed: an attack from
+  any direction within 110° of his front (to the sides, above or below) is blocked, one from the cone behind him
+  gets through. Straight above and below him are covered. Enemies get one too while their shield is up (a Stalfos,
+  Dark Link, anything that guards): narrower, 50° each way from their front, as they turn their whole body to
+  face what they block. The same for the Deku, Hylian and Mirror shields (it's Link's,
+  not the shield's; which attacks each shield can block at all, the Deku Shield's fire, isn't drawn). The fan's
+  size is only for seeing it: the game checks the angle, not a distance.
+
+**only link's**: **show** draws Link's own alone (his body, his hurtboxes, his sword). **through walls** (off at
+first): also where walls, scenery or the actors themselves are in front (otherwise hidden by whatever is nearer, as
+gz's are). Either way Link hides what's behind him, as he does the air walls: of his own shapes, only their near
+sides show over him. An actor's own hitboxes can be turned on from the actor browser (**debug > actors > browse currently
+loaded actors**, **minus**), each kind on its own: **attack hitboxes**, **bump boxes**, **invincibility**, **hurtboxes** and
+**collectables**
+(the browser's panel shows which are ticked). A kind ticked there is drawn for that actor whatever **show** says, in
+the style chosen here for it (filled if that's **off**).
+
+Spheres are drawn as their outline and a ring round their middle, capsules as their two end rings, sides and
+rounded ends, boxes and other shapes edge by edge; filled, as solid shapes at about 30% opacity (each surface once,
+as gz's), so what's inside shows. Like the air walls and the other world overlays, they're drawn over the game's HUD
+(drawing them under it flashed). They fade out whenever the game pauses, the item wheel included (whatever **hide
+world overlays over item wheel** says): what they show stops with the game, and the wheel turns the game's camera.
+Under the list: how many of each there are near.
+
 #### 2.3.2 Save position
 
-Where a save puts Link when it's loaded (1.1.1 only). A save doesn't keep where Link stands: it keeps a
+Where a save puts Link when it's loaded. A save doesn't keep where Link stands: it keeps a
 restart point, which follows him while the game finds his spot safe and stays behind when it doesn't (in the
 air, on a moving block or platform, in deep water, during some actions). The game keeps it in two slots and a
 save takes **A** if it's set, else **B**. On loading, the game also searches round that point for a safe place,
@@ -155,12 +291,12 @@ up to 5 m away, so Link can still appear somewhere else.
 | **show slots**: dark green slot | Where Link stands, the game won't move the restart point (slot B) to him, so a save keeps the green slot B. Out of bounds that's ground more than about 5 m from ground the game counts as valid, or ground marked not to keep it. Putting the ocarina away does move it there once. Dark green and pale yellow show what you'd get then, as green and yellow show what you have now: slot B at Link's feet in **dark green** (ring, arrow, a lower pole) and, with **where a load puts link**, where a load would put him from it in **pale yellow** (ring, tall pole). The pale yellow marker is only drawn while slot A isn't set, since a save keeps A otherwise. The menu's **here** line says why the game won't keep the point, or that it does. Not shown where something else would hold the point anyway (jumping, a moving object, an event). |
 
 The lines under the menu give each slot's x, y, z and the way Link will face (degrees), with a **\*** on
-the one a save would keep, or **not set**, or **not found** (the title screen, loading, 1.0.0); and where a load
+the one a save would keep, or **not set**, or **not found** (the title screen, loading); and where a load
 would put Link and how far that is from the slot, or **stays**.
 
 #### 2.3.3 Void out
 
-Where Link voids (1.1.1 only), drawn over the game from the game's own ground map. The void check doesn't use
+Where Link voids, drawn over the game from the game's own ground map. The void check doesn't use
 the collision: each frame the game looks straight down from Link into a map of one-unit cells that mark
 walkable ground, and keeps the nearest such cell it has found round Link. Link voids when the cell underneath
 is a deadly one, or when nothing is underneath and that nearest cell is 8 units or more away to the side.
@@ -169,21 +305,51 @@ is a deadly one, or when nothing is underneath and that nearest cell is 8 units 
 |---|---|
 | **show** | Draw the parts ticked under it (its options, indented below it). |
 | **edge of the ground map** | **White**: where the mapped ground ends. Past the line the game finds nothing under Link. Not voiding by itself: see the fence. Off by default. |
-| **deadly cells** | **Red**: columns over the cells that void Link at once. A column runs from its cell up to the next mapped ground over it, because the game looks down from any height: anywhere inside one voids. On by default. |
+| **deadly cells** | **Red**: columns over the cells that void Link at once. A column runs from its cell (including deep cells more than 48 units below Link) up to the next mapped ground over it, and expands 0.6 units outward into adjacent unmapped air to match the game's 3×3 downward probe. On by default. |
 | **8 unit fence** | **Orange**: a ring 8 units round the ground cell the game is holding for Link now. With nothing underfoot, Link voids on leaving it; it turns **red** when that happens. The rule only measures sideways, so the real boundary has no top or bottom: 4 units of it are drawn at Link's height. A line runs from Link to the cell while Link is off the map. On by default. |
+| **where the fence moves** | Translucent ground shading around Link showing whether standing there will shift the 8-unit fence's anchor point: **green** where one of the game's 64 ground-map rays finds a closer mapped surface in 3D (moving the fence safely), **red** where the check fails and the fence stays frozen (or would snap ≥ 8 units sideways while off the map). On by default. |
 | **void areas** | **Purple**: the areas placed in the map that void whatever is inside them, **red** while Link is in one. The holes down into grottos are made the same way and are drawn too (thin discs at the hole). On by default. |
+| **map's outer box** | **Cyan**: the sides and bottom floor 5 units outside the ground map's outer bounding box (`VolumeStatsAABB`), shown when Link is within 28 units of a wall or floor; turns **red** if Link crosses outside and voids. On by default. |
 | **through the scenery** | Also draw all of it where the scenery is in front (otherwise it's hidden behind the scenery, in the game's style). |
 
-The columns, the fence and the void areas have see-through sides. The line under the menu, below **return**,
+The columns, the fence, the outer box and the void areas have see-through sides. The line under the menu, below **return**,
 says where Link stands for the game: **on the map**, **off the map** with how far the held cell is out of 8, or
 **VOID** with the rule that fired. Each void from the ground map also goes in the log file with what caused it and
 where (`void out: ...`).
 
 Not drawn: floors the game tags as an abyss, which void on touch (the whole game has one, at the bottom of the
-Shadow Temple's chasm), the ground map's own outer box (leaving it
-by more than 5 units voids; it's named in the log when it happens), and a few dungeon rooms' own void scripts. The
+Shadow Temple's chasm), and a few dungeon rooms' own void scripts. The
 cells round Link are read again every two seconds or when Link has moved 4 units, out to 24 units to the side, 48 units down
-and 16 units up; where there are more lines than fit, the farthest are left out.
+(with deeper deadly cells projected upward from below) and 16 units up; where there are more lines than fit, the farthest are left out.
+
+#### 2.3.4 Explorer
+
+**scene > explorer** goes round the map you're in by its places: its dungeon rooms, grottos and interiors (the houses,
+shops and huts, which in this game are inside their buildings where they stand). The menu closes and the free
+camera looks down on a yellow beam, as **debug > actors > browse currently loaded actors** does ([2.8](#28-debug)):
+
+- **d-right** and **d-left** go up and down the places, the camera gliding to each: rooms in their numbers' order
+  (d-right up, d-left down),
+  the rest nearest first. An interior or a grotto is looked at from close and low, under its roof; zoom out with
+  **ZL**. The panel at the top left says which (a room's number, a grotto or an interior), what's in it on the
+  line under (a room's or grotto's enemies and chests, an interior's people), the **type** shown, and where in
+  the list it is (**3 of 28**).
+- **L** and **R** choose which: all **places**, **rooms**, **grottos** or **interiors**, only those the map has,
+  moving on to the first of them.
+- **A** goes there: Link to the place (or, with none chosen, to where the beam stands), as **load position** moves him (your saved position stays);
+  you carry on exploring until **B**.
+- In a dungeon, going to a room takes Link into it: the game wakes a room (its enemies, chests, switches) only
+  for where Link is, so this is what shows it as it is. The room's enemies can reach him meanwhile, and a room's
+  events can start. **B** puts him back where he was when you started exploring, or where **A** last put him.
+  **Y** turns this on and off (**take Link**, on to start with and remembered; the bar at the bottom says which):
+  off, only the camera goes, Link stays where he is (or goes back there, if he was in a room), and a room shows its
+  walls but not its enemies.
+- the **left stick**, **d-up** / **d-down** (height), **L3** (back to Link), the **right stick**, **ZL** / **ZR** (zoom) and **X**
+  move the beam and the camera as when browsing actors; **B** finishes and gives the camera back.
+
+The places come from the game's map layouts (`tools/places.py`). Far from Link the world isn't loaded, so the
+beam may stand in the air (orange) until Link goes there. Some grottos have no landing point of their own, and
+the beam stands at their entrance instead. Going to a dungeon room wakes it as walking in does (checked in the Forest Temple).
 
 ### 2.4 Cheats
 
@@ -210,17 +376,14 @@ maximum, see **watches > lock jump height**.)
 Everything goes through the game's own code where it needs it: items appear on the pause screen, the HUD
 redraws, taking away an item you're wearing takes it off Link, and an item on a button comes off the button.
 
-### 2.6 Equips
-
-What Link is wearing and holding right now (read only).
-
-### 2.7 Watches
+### 2.6 Watches
 
 gz's watch list: values shown on the screen in a box while you play.
 
 | Item | What it does |
 |---|---|
 | **show on screen** | Show the watches box (also **R + D-pad right** in the game). |
+| **show in free camera** | Keep the watches on screen while **debug > free camera** is on (off at first: they're hidden while a camera tool has the controller). Only the free camera: the explorer, the actor browser and placing still follow **settings > menu settings > watches while exploring**. |
 | **watches box > position** | Top-left, top-right, bottom-left, bottom-right, top-centre, bottom-centre, or **custom**. |
 | **watches box > move watches position** | Move the box anywhere: the D-pad glides it (hold to speed up), **L** leaves it there. It's shown while you move it, and so is the input display if it's on. |
 
@@ -240,9 +403,18 @@ row of buttons:
 Under the list:
 
 - **📁 (known watches)**: the built-in watches: x, y, z, facing, move angle, speed, y speed, camera angle /
-  pitch / distance, input, stick, lag, timer, frame, map, air wall, jump height. Each can be in the list once.
+  pitch / distance, input, stick, lag, timer, frame, map, air wall, jump height, safety, safety flags, time of
+  day, door closes, drown timer, fade timer, respawn in, drown state, respawn x / y / z, age, next map, exit age,
+  control. Each can be in the list once. **door closes** is for the
+  door chosen in the actor browser (its **close timer watch**), and **drown state**, **drown timer**, **fade timer**
+  **respawn in** and **respawn x** / **y** / **z** for the animal chosen there (its **drown timer watches**): added from here, they show
+  **-** until one is. They're not kept for the next start, since that door or animal will be gone by then.
   **jump height** is the height your last jump set (takeoff + 0.7; FLT_MAX until you jump after a load), which
   the jumpslash launch is limited to. It's always in the list (hide it to keep it off screen).
+  **safety** and **safety flags** show the game's safety section, below.
+  **time of day** is the game's clock: **24h** as a gossip stone tells it (`21:05`, the default), **12h**
+  (`9:05 PM`) or **sec**, the seconds into the day (0 to 86399). **N/A** while there's no clock (not in play).
+  **age**, **next map**, **exit age** and **control** trace a map change that changes Link's age, below.
 - **+ (custom watch)**: a watch of any memory address. Type the address (D-pad left / right: digit, up / down:
   change it), **L** to add. It starts from your last memory watch, as in gz. One watch per address. Changed your
   mind? **B**, or D-pad left past the first digit to the **x** that takes the folder's place and **L**: no watch is
@@ -250,7 +422,52 @@ Under the list:
 
 **Display types.** Positions and speeds: **f32** (decimal), **s32** (whole number), **x32** (the float's bits).
 Angles: **deg**, **hex** (the game's 16-bit angle, 0x4000 = 90°), **s16**, **rad**. Counters: **dec**, **hex**.
-Timer: **m:s**, **sec**. Stick: **%**, **raw**. Memory watches: **u8 s8 x8 u16 s16 x16 u32 s32 x32 f32 x64**.
+Timer: **m:s**, **sec**. Stick: **%**, **raw**. Safety flags: **hex**, **flags** (a word for each one set).
+Memory watches: **u8 s8 x8 u16 s16 x16 u32 s32 x32 f32 x64**.
+
+**safety** and **safety flags** (**N/A** while there's no scene) read the game's
+GameSafetyMgr: what a minigame, a boss fight or a story section is stopping you from doing right now. **safety** is
+the name of the setting the game has applied, such as `MiniGame_TimeStop` or `SageOfFire` (its hash, if it isn't one
+of the game's 28). **safety flags** is that setting's switches, as the game packs them:
+
+| Bit | Word | Set when |
+|---|---|---|
+| `0x0001` | mini | a challenge is in a minigame step |
+| `0x0008` | on | a safety section is active |
+| `0x0020` | area | the setting's `IsCheckSafetyArea` |
+| `0x0040` | save | `IsDisableSave` |
+| `0x0080` | warp | `IsDisableWarp` |
+| `0x0100` | place | `IsDisableAutoPlacement` |
+| `0x0200` | box | `IsDisableOpenTreasureBox` |
+| `0x0400` | grab | `IsDisableGrab` |
+| `0x0800` | boot | `IsDisableBoot` |
+| `0x1000` | time | `IsDisableTimeProgress` |
+| `0x2000` | end | `DoSaveWhenEnd` |
+| `0x4000` | pause | `IsDisableLoadingPause` |
+| `0x8000` | err | `IsNoDispErrorForTemporarySave` |
+
+So `0x14c8`, as read with `MiniGame_TimeStop` applied, shows as **on save warp grab time**. Any other bit shows as
+a number after the words. Both watches only read; the wrench opens the value in **debug > memory**.
+
+**age**, **next map**, **exit age** and **control** (read from the disassembly of 1.1.1, not yet checked in game)
+are for tracing a map change that changes Link's age. They only read.
+
+- **age**: `Sequence_IsChildhood`, **child** or **adult**.
+- **next map**: the map change the game has reserved (`Sequence_ReservedNextBanc`), then `@` its entrance and `+` its
+  arrival event; **-** when none is waiting.
+- **exit age**: the age a loading zone would send Link to if he touched one now. An exit takes its child map only
+  if the scene manager has a current scene with more than 15 parts, part 15 (the actor manager) is there, and
+  `Sequence_IsChildhood` is true. Otherwise it takes the adult map, so a child can be sent to an adult map by a
+  missing or half-made scene. **ADULT: no scene**, **ADULT: scene part-made** and **ADULT: no actor mgr** say which
+  check failed; every loading screen shows one for a moment. The game also checks which thread the exit runs on;
+  this watch can't.
+- **control**: `Sequence_ControlInEvent` (**Idle**, **ResetGimmick**, **ChangeBancOnEvent**,
+  **MemoryShortageBloodyMoon** ...), then the last value that wasn't Idle and how long ago it was.
+
+Whether they're shown or not, every change of these, of the map (`Sequence_CurrentBanc`) and of the game's pause goes
+to `sloperinaGZ/log.txt` as an `agewatch:` line with the frame and Link's position. A map change line gives the age
+before and after, the last map change reserved before it and the exit age the frame before. The process's used
+memory goes there once a minute.
 
 **timer**: **start/stop timer**, **reset timer**, **reset lag counter** (also shortcuts,
 [1.3](#13-shortcuts-in-the-game)). **reset jump height** is under its own heading, below.
@@ -280,9 +497,13 @@ freeze, not a patch of the game's setter: writes and checks within a single game
 before the mod runs. Build and host tests do not establish whether this prevents every launch restriction
 in-game; test normal jumps, sidehops, jumpslashes, scene changes, and restarts on the supported game version.
 
-### 2.8 Save management
+### 2.7 Save / memfile management
 
-The top-level **save management** menu: copies of the game's save folder on the SD card, made after each save or
+Two submenus: **save management** (the game's save on the SD card) and **memfiles** (snapshots in memory).
+
+#### 2.7.1 Save management
+
+The **save management** menu: copies of the game's save folder on the SD card, made after each save or
 when you ask, and putting one back in place of the save.
 
 **automatic save archive >** is a menu of its own: after a save the game makes, the whole save folder (every slot, and the options)
@@ -330,13 +551,13 @@ file as `archive_folder=`.
 
 A restore first copies the save folder as it is to `save-backups/` (kind **before restore**), so a restore can be
 undone by restoring that one. Then it copies the archive over the save folder, every slot and the account file but
-not the options, and the notice **save restored: load it from the game's Load screen** shows. On 1.1.1 the game's
+not the options, and the notice **save restored: load it from the game's Load screen** shows. The game's
 Load list is then read again from the restored files: only the slots whose save the restore changed, about a tenth
 of a second each (all 12, about a second, if that can't be told; none if nothing changed), and **the game's Load list
 now shows the restored save** says when it's done. Restored with the pause screen's **Load** list open, the list
 updates where it is: its rows disappear for about a second (the game doesn't take the controller meanwhile) and
 come back with the restored saves. Under the game's Save list, a save, game over or **Load this save?** it waits
-until that has closed. On 1.0.0 the list shows the restored saves after the game is restarted. The game keeps running what
+until that has closed. The game keeps running what
 it loaded until then: open the pause screen's **System > Load** and load the slot. Do that before an autosave (a
 loading zone or an event), which would write the old game over its slot. The pre-restore copy isn't trimmed straight
 away, so the archive being restored is never deleted to make room for it.
@@ -346,14 +567,109 @@ backed up**, shows after each automatic one (**save archived** after **archive n
 100; the oldest go first. To restore one with the game closed instead, copy its contents back over the game's save
 folder (on an emulator: right-click the game > *Open save data location*).
 
-### 2.9 Story
+#### 2.7.2 Memfiles
+
+In-memory snapshots stored until the game is closed, capturing full GameData (via the game's own serializer), unsaved session flags, map, time of day, Link's position/facing/health/magic/gear, and the player camera + AI action state.
 
 | Item | What it does |
 |---|---|
-| **all tutorials seen** | Marks every tutorial message as seen, so they stop popping up. |
-| *each quest* | The quest's current stage; D-pad left / right (or **L**) changes it. It takes effect after a loading zone. |
+| **slot** `< 1..5 >` | Picks which of the five memfile slots **save memfile**, **load memfile** and **import/export** use. |
+| **save memfile** | Saves the current state into the selected slot (kept in memory only). |
+| **load memfile** | Closes the menu and restores the selected slot's GameData, map, time, Link and camera. |
+| **import/export** | Opens `sloperinaGZ/memfiles` on the SD card, one folder at a time: its path at the top, a row of buttons (left/right picks one, **L** presses it), a line, then the folder itself with its folders and `.szm` files under it. The buttons: **new folder** (asks for its name, made in this one); **export here** (asks for a name, the slot's map to start with, then writes the selected slot into this folder as `<name>.szm`; a name already used there is refused); **delete this folder** (not at the top: a screen says what's in it, with **no, keep it** first, then **yes, delete it** deletes the folder and every memfile and folder in it). **L** on the folder's own row goes up a folder (at `sloperinaGZ/memfiles`, as far up as it goes, it does nothing); **L** on a folder under it opens it; **L** on a file's name reads it into the selected slot (a slot in use: **L**, then **L** again to replace it); right to the red cross after it, then **L** and **L** again, deletes the file from the SD card. |
+| **fast same-map** | When on (default), loading while already in the same map and age with no event running resets actors and gimmicks in place without a loading screen. Otherwise, triggers a silent full map reload. |
+| **session flags** | When on (default), loads also restore unsaved session fields (`save_file == -1`, such as NPC talk state, minigame state, and destructibles/room state). |
 
-### 2.10 Debug
+Under **return**: each of the 5 slots (showing `empty` or `<map> (child/adult)`), plus the current save/load status while busy.
+
+Memfiles also bring back Nayru's Love (on with its time left, or off), Farore's Wind's warp point and sparkle, and the 8-unit void fence anchor (older `.szm` files without a saved fence trigger a fresh scan around Link's restored position instead of keeping a stale fence).
+
+Memfiles are only written to or read from the SD card when you export or import one. A `.szm` file can be shared: it records the game version it was made on (1.0.0 or 1.1.1) and the sloperina version that wrote it, and is refused on another game version, by an older sloperina that can't read its format, or if it's damaged. Newer sloperina versions read memfiles made by older ones; a part an older file doesn't have (or a newer file has that this version doesn't know) is left as the map sets it. Memfiles exported by the early test builds of this feature (format 1) can't be imported. A memfile holds a whole save's GameData, so loading someone else's replaces your current game's progress in memory, just as loading your own does: the game's save files are only changed if the game saves afterwards.
+
+Saving is refused during a cutscene, a game over, or while the game is paused (pause screen, map, item wheel); loading is refused during a cutscene or while paused. Loading during a game over is allowed (it reloads the map).
+
+Caveats:
+- Link climbing a ladder, vine or wall isn't restored: he's put back at the spot and drops.
+
+### 2.8 Debug
+
+**return to title screen**: back to the game's title screen from anything: ordinary play, a cutscene or other event, a game over, the pause screen or map (it presses B for them until they've closed), the game held by frame advance (it lets the game go). A map change already on its way (an exit, a warp) is let finish first, and a save being written too; a warp waiting for the next exit is cancelled. It leaves play the way the game's own Game Over > Quit does, by ending an event with the result "Title", so it usually takes one to two seconds. Nothing is saved: whatever isn't saved is lost, as with the pause screen's Return to Title. It gives up, with a notice, if the game hasn't left play within a minute. The free camera is turned off on the way. It can be given buttons in **settings > rebind commands** (under **debug**; unbound to start with).
+
+**actors**: like gz's actors menu.
+
+- **browse currently loaded actors**: the free camera over a beam on the ground, as when placing (below) but with nothing to place: for going from actor to actor, going to them and killing them. What **d-left** and **d-right** go through starts as **look at** says, under it: **all kinds** (enemies, NPCs, objects, items and chests; to start with), **enemies**, **npcs** or **objects** (chests among them). While browsing, **L** and **R** change it, moving on to the nearest of them at once. (Placing, they go through all kinds.) Leaving the beam on an actor (letting go of the stick) locks on to it, as **d-left** and **d-right** do, and the camera follows it as it walks (a guard on its patrol); moving the stick lets go. **Actor options**: the panel lists the switches the actor has, one under another with a checkbox each, off at first: a guard's **vision** and **patrol path**; any other actor the map gives a path to walk (a townsperson, a dog, a cucco, a moving platform: the layout links it to its rail) its **path**, drawn as a guard's is; and for anything Link can talk to or act on its **talk radius**, **z-target talk** and **target break line** (on something that can't be Z-targeted, a chest or a sign, it's where the A prompt goes as Link walks away: **open prompt break line**, **check prompt break line**; and it has no z-target switch) (named by what A does: a sign's **check radius**, a door's **open door prompt radius**, its A prompt's reach, apart from its **door open/close radius**), and a door's **door open/close radius** ([2.3.1](#231-environment)) and **close timer watch**: ticked, the **door closes** watch joins the watches (and the watches are turned on) for that door: the frames before it shuts once nobody holds it open (135 while someone does: it counts down from there and shuts at 0). A door counts in its own AI when it was opened for an NPC and in its opening event when Link opened it; the watch shows whichever is counting. The counts are looked for while the door is watched, so a new one can take a moment to show; **closed** before the door has been opened. Unticking takes the watch off; it's forgotten when the door goes (a map change). A cucco, a dog or a horse (Epona too) drowns in deep water and comes back, and has two more: **drown timer watches** and **respawn point**. **drown timer watches** puts seven watches in the watches (and turns the watches on) for that animal, each one you can hide or take off in the watch list on its own:
+  - **drown state**: what it's doing: **idle**; **drowning** (a horse or dog), or for a cucco in water over 0.3 m deep **in the water**, **looking for land** (it turns to the nearest land) and **jump 1 of 3** to **3 of 3** (it jumps for the land); **fading out**; **hidden**; **finding a safe spot** (a horse whose last landing isn't safe); **respawned** for a moment once it's back; **jumped out** (a cucco that reached the ground: it doesn't drown).
+  - **drown timer**: the frames until it starts to fade out. A horse struggles for about 140 frames first. A cucco: what's left of the step it's at (in the water 30, looking for land up to 120), and **-** while it jumps (where each lands decides what comes next); still in the water after its jumps it starts to fade at once. A dog doesn't fade: the frames until it's put back.
+  - **fade timer**: the fade out: how long it takes while it's still drowning, then what's left of it as it fades. A horse fades for about 14 frames and is then hidden; a cucco for its first 6 counts of sinking. **0** once it has faded; **no fade** for a dog.
+  - **respawn in**: the frames until it's put back. A horse: from when it starts struggling; it's put back about 28 frames after its fade starts (its fade, then hidden for as long again). A cucco: **60 after its jumps** until it starts to sink, then counting down. A dog: the same as its drown timer.
+  - **respawn x**, **respawn y**, **respawn z**: where it's put back, the centre of its **respawn point** ring (below): where it comes back on the ground, exactly as the game keeps it, to three decimals (the ring is drawn 3 cm above it). A cucco is then dropped from above it, from a height that can't be told beforehand. **-** while it has none to show (a horse that has to look for a safe spot).
+
+  All in frames of the game (frame advance's): the game counts these in its own time (a horse's counts go down about 2.2 a frame), and the watches turn them into frames by how fast they've been going. The timers show **0** once their part is over and **-** while it's idle. Unticking takes them off; they're forgotten when the animal goes (a map change). While a cucco drowns the game won't let Link lift it, and its **lift radius** and break line aren't drawn meanwhile. **respawn point** draws, in pink, where it comes back: a ring on the ground with a beam, and a line from the beam to the animal while it's away from it. A cucco comes back where it last landed safely (the game keeps that spot as it walks, and while Link carries it, where Link stands), put on the ground near it and dropped from above; a dog at its home (where it was placed or spawned); a horse where it last landed, if the game finds that spot safe (it checks when the horse drowns; if not, it looks for the nearest safe spot, up to 200 m away, which can't be shown beforehand). A horse that hasn't landed anywhere yet (spawned in the water) has none to show. Several animals' points can be shown at once. A cucco also has **teleport trail** (it needs the patch made with this version): while that cucco fades out and is hidden after drowning, before it's put back (as its drown watches tell it: they follow it if they follow no other animal), and 30 frames after, the module waits for the teleport, which takes Link with it. From the first physics substep of the pull (Link faster than 50 m/s, or moving more than half a metre in it) it records 8 frames of the game: where each substep started and ended and Link's velocity. It draws them, through the scenery, as Link's path: a line per substep, orange and cyan for alternate frames, with a small white cross at each point between substeps. A red line marks a substep that didn't start where the one before it ended (the game undid a frame, or moved Link itself). Green diamonds, joined by a green line, mark the cucco's own physics body at the start of each frame's substeps: what the hold pulls Link toward (the teleport moves that body, not the cucco you see, which stays in Link's hands). The hold pulls both ways, so the diamonds come toward Link as he goes toward them; he heads for a point offset from the cucco, where he'd be holding it there. A yellow filled disc marks a bounce within a frame (Link's velocity changed between two of its substeps by more than 20/s), on the node at the end of the first, with a short line out of it along its normal (the effective one: several contacts at once blend into one), facing Link. A disc is centred on Link's centre at that moment, not on the point of contact: his collision shape changes (age, crouching, holding something), so where on him it touched isn't shown. Not shown: a bounce that's the last thing in a frame (the next frame's velocity replaces it: during the pull it never moves Link, and his step still ends where he hit; after the release, or in a frame that ran out of substeps, it can matter), and a contact at a frame's start (it can't be told apart from the pull). The trail stays until that cucco's next teleport, and each substep goes to the log as `trail: F1 (x, y, z) -> (x, y, z) v (vx, vy, vz)`, then the cucco's body each frame (`trail: F1 cucco body (x, y, z)`), then each bounce (`trail: F1 bounce n (…) at (…): in 532/s, out 107/s (-0.20)`). It's kept across memfile loads (the cucco is found again by its InstanceId). The rest of the time it costs nothing: the game's physics only calls the module while it waits for the teleport and while it records. A door's menu also has **open door** while it's shut and **close door** while it's open (the pose of its panel, however it was opened; the item changes as the door does). **open door** opens it by itself, as it opens for an NPC, wherever Link is; **close door** shuts it at once, even with Link (or anyone) in the half disc that would hold it open, pushing whoever is in the way. Either is done once, and the door then goes on as it does (open, it shuts 135 frames after nobody is near). Neither needs the watch. **door open/close radius** also draws, in red, where the door pushes whatever is in its way as it shuts: a half disc as wide as the door, on the side it swings to. They're its own, whatever scene > environment says (that draws them for everything near). Its hitbox switches are the kinds it has ([2.3.1](#231-environment)): **attack hitboxes**, **bump boxes**, **hurtboxes**, **invincibility** (for something with hurtboxes that can be fought) and **collectables** (a rupee, a heart, a bug), each listed only when its bodies include one, whether it's on at the moment or not (an enemy's attack counts between swings). A chest, a fence or a sign has none. An actor with no switches at all has no **actor options** (**minus** does nothing). **minus** (**actor options** in the controls bar) opens a menu of them for that actor; **return** closes it and you're back browsing, on the same actor. They're forgotten when it goes (a map change). The browser also looks round its own spot, so an actor far from Link is drawn too. Under its name, what the map's layout says it holds: a chest's **contains** (the item it gives, by the game's name: `TBox_Rupee_Red`, `Item_Dungeon_SmallKey`, `Item_ScrubBusinessSeed` the business scrub seed) and, for the chests that check, what it gives instead when Link already has something (**TBox_Rupee_Red if Link has TBox_Shield_Deku**); a pot's, a rock's or a bush's **drops**. It's read from the layout the game has loaded, so spawned actors have none, and the treasure chest game's chests show what their layout says, which may not be what the game decides when it's played. Under its switches, a **position** heading with the actor's x, y and z, or, when the beam isn't on an actor, a **cursor** heading with the beam's spot (it follows the sticks). The explorer shows its cursor the same way, and the free camera a small panel with the camera's position. What NPCs hold (a guard's spear) isn't stepped to: it stands where its NPC does.
+  - **A** goes to the actor: Link is put where it is, the way **load position** moves him, without changing your saved position. Inside something solid (a bed, a door) the game puts him straight back.
+  - **Y** kills or despawns it, sending the actor the game's own death request, the one a fall into a bottomless pit sends: it fades out, with no drop. Where the game refuses it (bosses and the like, and some NPCs), where the actor has no death of its own, or where it's taken but the actor is still standing half a second later, the actor is despawned instead: the game's own delete, as its AI uses, with no death, drop or respawn flag. A despawned boss's fight won't finish as it should. Scenery, the game's system actors and Link are never touched. A killed or despawned actor may be back when the map reloads.
+- **quick spawn**: the actors to make, by kind: **animals** (Epona, a cucco, a bug, a cow...), **enemies**,
+  **characters** (the child's or the adult's, by Link's age), **objects** and **pickups**. Each starts with a short
+  list of the likeliest; under it (all but **animals**), **all enemies**, **all characters**, **all objects** or
+  **all items** has every one of that kind the game has (`Enemy_`, `Npc_`, `Obj_`, `Item_`: 341, 348, 997 and
+  139; **character equipment**, a submenu of **characters** above **all characters**, has the 31 `Npc_Equipment_` ones, kept out of **all characters**). **name has** narrows it to the names with a piece you type (any case); five show at a time, with the arrows
+  above and below them to scroll (held: it keeps going) and the scroll bar beside them, and the top arrow says which
+  of how many are showing. **L** on one asks the game to make it, placed with the sticks first (see **spawn where**)
+  or 2 m in front of Link and facing him; its pack is loaded if the map doesn't already have it. The game makes it the
+  way its own AI does and it says "spawned" once it's there (usually in a few frames). It gets none of the placement
+  data a map's own copy has (links, rails, switches), so some actors may stand idle. The `_Dictionary` actors are the enemy guide's models. **epona (owned)**, in **animals**, makes her your own horse, so she lets you ride
+  her (child Link too, though his ride looks rough). Talking to a spawned character
+  can start its own event, which may change flags or the save.
+- **remove spawned**: deletes every actor made in this menu that's still in the map (they go with a map change
+  anyway).
+- **spawn where**: **placed with the sticks** (to start with) or **in front of Link**. Placed, the menu closes and the free camera looks down on a yellow beam standing on a ring, with an arrow for the way the actor will face, as furniture is placed in The Sims on a console. The spot starts 3 m in front of Link, or where the free camera is looking if it's already on.
+
+  While placing or browsing, a panel at the top left names what's under the beam (with its life under the name if it can be killed, and **invincible** while it can't be hurt; nothing for an NPC, sign or Deku Scrub, which the game makes invincible from the start with its default life of 100) and what d-left and d-right go through, and the controls are shown in a band across the bottom of the screen with the game's own button glyphs, fading in and out with it (in gz's menu style they're in the panel instead):
+  - the **left stick** moves the spot over the ground, as the camera faces; it keeps to the ground (up steps and slopes, off ledges) and turns orange where there's no ground under it, keeping its height
+  - **d-up** and **d-down** move it up and down: it turns orange, keeps that height as the left stick moves it, and a line goes down from it to the ground under it
+  - **L3** (pressing the left stick): back to Link, the spot on the ground where he stands and the camera with it
+  - **R3** (pressing the right stick; **R3 hide controls** in the bar): hides the controls bar, the beam and the panel, for a clear picture; **R3** again shows them (the game's own HUD is left as its options have it)
+  - the **right stick** swings the camera round the spot and up and down; **ZR** and **ZL** zoom in and out; holding **X** moves the spot (and its height) four times faster
+  - **d-left** and **d-right** step through the actors of the kind shown within 40 m of the spot, nearest first: **d-right** on to the next, **d-left** back to the one before. The spot locks on to each, and the camera glides to it and follows it smoothly, so one that moves doesn't jerk the view. The left stick lets go of it, carrying on from where it is (the next press then starts from the actors near there). Navi and the ocarina's fairy are never in the list.
+  - the ring turns red over an actor: the one locked on to, or one of any kind within 1 m of the beam. **Y** kills or despawns it (see above).
+  - browsing: **A** goes to the actor locked on to or under the beam, or with none, to where the beam stands (Link moved there as **load position** moves him); you carry on browsing until **B**
+  - placing: **L** and **R** turn the arrow, 15 degrees a press (it starts facing the camera), and **A** makes the actor there; you can carry on and make more
+  - **B** finishes and gives the camera back (to Link, or to the free camera if it was on).
+
+  The game gets no input meanwhile, as with the free camera. Opening the menu holds it until the menu's closed; turning the free camera off ends it. Remote control's `input` sticks and buttons work it too.
+
+**mark coordinates**: magenta markers, a ring on the spot with a beam up from it, at coordinates you take from the
+hookshot's hook, the free camera or the actor browser. A marker is drawn at the same coordinates in every map, seen
+through the scenery, so a spot marked in one map can be found in another (the same coordinates fall somewhere else
+there); each keeps the name of the map it was marked in.
+
+- **mark > hookshot hook**: the hook while it's out (hold the game with frame advance to catch it), otherwise the
+  furthest it got on the last shot: where it hooked, or where it turned back. Nothing before the first shot.
+- **mark > free camera**: where the free camera is (its **camera** x, y, z): open the menu while it's on.
+- **mark > actor browser**: the actor the browser's beam is on or locked on to (named after it), or with none, the
+  spot on the ground the beam stands on: open the menu while browsing (or placing, or in the explorer).
+- **show markers** (on at first): off hides every marker at once; each keeps its own tick for when it's on again.
+  - **show beam** (on at first): the beam up from each ring, 6 m tall, to find a marker from afar; off, just the
+    rings.
+- **markers**: a row for each, in gz's buttons (**d-left/right** picks one, **L** presses it): the red cross deletes
+  it (**L** again to be sure), the checkbox shows or hides it, the name renames it with the keyboard, and the
+  coordinates (**x**, **y**, **z** in the heading over them) open the marker's own menu. Last, the map it was marked
+  in. Up to 16.
+
+  The marker's own menu, under its name:
+  - **x**, **y**, **z**: **d-left/right** move the marker by the step (**L** held: ten steps), from where it is, as
+    **link > position** moves Link. It's saved as it moves.
+  - **step (m)**: 0.01, 0.1, 1 (at first) or 10.
+  - **go to**: takes Link to the marker in the map you're in, as **actors**' go to does (the way **load position**
+    moves him, your saved position left alone); the menu closes to watch. A marker from another map can be inside a
+    wall or over a drop there.
+  - Under it, the map it was marked in.
+- **read the markers file again**: the list from the file, after you've edited it by hand.
+
+The markers are saved on the SD card in `sloperinaGZ/markers.txt` as soon as they change, one a line:
+`<shown 1 or 0>, <x>, <y>, <z>, <map>, <name>` (lines starting `#` are left out; the name is the rest of the line, commas
+and all). Copy the file to share markers, or write lines into it yourself and read it again.
+
+**free camera**: takes the picture off Link so you can fly it anywhere. Close the menu to fly, with the same controls as the explorer where they're alike, shown in a bar across the bottom of the screen: the left stick moves along the view, the right stick looks round, **d-up** rises, **d-down** sinks and holding **X** goes six times faster; **ZR** and **ZL** zoom in and out (the camera moving along its view); **A** goes back to Link (behind him, looking at him); **R3** hides the controls bar and shows it again; **L3** hands the controller to Link and back again (the bar says which L3 goes to next: **L3 control Link** while you're moving the camera, **L3 control camera** while you're controlling Link): with Link, the game gets every button but L3 and R3 (so A is his as ever; **R3** still hides the bar) and the camera stays where it is, so you can watch him from there; **Y** follows Link (**Y follow Link: on / off** in the bar): the camera keeps its angle and where it is from him and goes with him as he moves, with you controlling him or not, and moving the camera meanwhile changes where it keeps from him; **B** turns it off and gives the game's camera back, as it was (so does unticking it, or its bind). The game gets no input meanwhile, so Link stands where he was, and the module's other shortcuts (levitate, ragdoll, frame advance...) wait until it's off. What's drawn and culled is the free camera's view, and the watches, air walls and other overlays are drawn from it too. The world isn't loaded round it, though: the game streams the terrain and places the actors round Link, so far from him you see the far, simple terrain and none of the actors there. **R + right stick up** turns it on and off too (**settings > rebind commands**, under **debug**, **free camera on/off**; settings files from before it had a bind get it once), and remote control's `input` sticks and buttons fly it too.
 
 **tests > dive tests**: **from heights** and **while moving** measure how deep Link goes into water by how he falls in. Start
 one with Link swimming at the surface (facing open water for **while moving**) and leave the controls alone: it
@@ -361,11 +677,24 @@ measures the surface, drops him again and again from set heights (from heights: 
 16 and 96 above it, 0 to 13.6 units/s the way he faces), twice each, and writes each drop's fall time, speed
 going in, and deepest point to `log.txt` ("dive test: ..."). Choose it again to stop.
 
-#### 2.10.1 Heap
+**tests > cucco tests > Try to Drown** stores a cucco's drowning in Link's hands at Kakariko's well. Start it in
+child Kakariko with Link holding a cucco, then leave the controls alone. It takes him to the well's ledge
+(−25.32, 100.107, 46.58), facing the water, moving him a step at a time over the ground so the cucco comes along (moved
+in one go, the cucco would pull him back). It then puts him on the exact spot until he stays there. Then it presses
+A to set the cucco down into the water. Then it presses A again on the first frame the cucco has fallen below y 99.72,
+which is when the pick-up started in every stored drowning logged at the well, a few frames before the cucco counts as
+in the water. If the cucco goes on drowning in his hands, the drowning is stored. If he catches it but it isn't
+drowning, it tries again, up to 3 times. It then stops, with the result in `log.txt` ("cucco test: ...") and on screen.
+**move Link to the ledge** (on unless unticked) chooses whether it takes him to the ledge first. With it off, the
+test starts where he stands, so put him at the edge facing the water yourself.
+It moves nothing else. Its A presses go through the remote's input, so don't run a remote script's `input` at the same
+time.
+
+#### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.
 
-#### 2.10.2 Memory
+#### 2.8.2 Memory
 
 gz's memory viewer.
 
@@ -379,11 +708,11 @@ gz's memory viewer.
 
 Unreadable memory shows as `??`; read-only memory can't be changed. **Editing memory can crash the game.**
 
-#### 2.10.3 Pause research
+#### 2.8.3 Pause research
 
 The game's own pause state, for development: values you can watch, change and log.
 
-#### 2.10.4 Flag logging
+#### 2.8.4 Flag logging
 
 Records changes to the game's saved progress flags while you play, to learn what each flag is for. Every named story
 flag, event flag, item flag, counter and quest stage kept in the save is compared with the frame before. Flags
@@ -399,10 +728,10 @@ files go to `sloperinaGZ/flaglog/` on the SD card. There are three, each with it
 The switches are kept in the settings, so they stay on across starts. The lines under the menu show each file and
 how many rows this session has added. While **record flag changes** is on, **Event flag written to CSV** shows in the bottom right
 when a flag changes, at most once a second ("3 event flags written to CSV" when more changed in that time). Each
-change is also kept in the log menu: choose **event flags** as its filter (2.10.5).
+change is also kept in the log menu: choose **event flags** as its filter (2.8.5).
 
 Each row has the date and time (the console's clock, e.g. `13/11/2026 15:47:02`), the seconds since this session's recording
-started, the frame, the map, Link's position, what Link was doing (`EvtTalk` while he talks; 1.1.1 only), the
+started, the frame, the map, Link's position, what Link was doing (`EvtTalk` while he talks), the
 flag's type, hash and name, its old and new values, and who changed it: `game`, or `sloperinaGZ` for the menu and
 cheats. Other kinds of row:
 - **`area`:** Link entered a map. It gives the old and new map, and in the note the entrance, the arrival event
@@ -428,7 +757,7 @@ also adds the script (`set_by`, e.g. `SageOfWater/IceCavern_WaterSerenade` for t
 `Step04`), the NPC and the dialogue just before the change. The scripts say who *can* set a flag, so when several
 can, the `match` column says how sure the pick is; see the tool's help.
 
-#### 2.10.5 Log
+#### 2.8.5 Log
 
 Under **log history**: the last 128 messages sloperinaGZ wrote, newest first, five at a time. **↑** above them and
 **↓** below them scroll (hold **L** to keep going), and in the game's style a scroll bar beside them shows where you are.
@@ -437,18 +766,25 @@ Under **log history**: the last 128 messages sloperinaGZ wrote, newest first, fi
 |---|---|
 | **filter** `< all >` | Which messages: **all**, only **problems** (anything that couldn't be done), **event flags**, or one kind (warp, settings, notice... whatever kinds there are). |
 
-**event flags** shows the flag changes recorded by flag logging (2.10.4), each with the date and time, e.g.
+**event flags** shows the flag changes recorded by flag logging (2.8.4), each with the date and time, e.g.
 `13/11 15:47:02 HavePlayedEvent.Npc_Kokiri_Mido_Child_C1C2_TT 0 -> 1`. It keeps the last 128 flag changes in a list of
 their own, so other messages don't push them out. Flags without a known name show their hash.
 
 Everything is also written to **`sloperinaGZ/log.txt`** on the SD card (on an emulator, its virtual SD card;
-Lichii build 150+: `%APPDATA%\lichii\sdmc\sloperinaGZ\log.txt`; Fritchii v5.8+: `%APPDATA%\fritchii\sdmc\sloperinaGZ\log.txt`; Eden and older Lichii / Fritchii: `%APPDATA%\eden\sdmc\sloperinaGZ\log.txt`), with the time since the game started, about once a
+Lichii build 150+: `%APPDATA%\lichii\sdmc\sloperinaGZ\log.txt`; Fritchii v5.8+: `%APPDATA%\fritchii\sdmc\sloperinaGZ\log.txt`; Eden and older Lichii / Fritchii: `%APPDATA%\eden\sdmc\sloperinaGZ\log.txt`), with the time since the game started and the game's frame counter (`[   12.345 f742] ...`: the **frame** watch's number, to match a line to a frame), about once a
 second. It starts fresh each time the game starts. Send it along when you report a problem.
 
-### 2.11 Settings
+#### 2.8.6 Story
+
+| Item | What it does |
+|---|---|
+| **all tutorials seen** | Marks every tutorial message as seen, so they stop popping up. |
+| *each quest* | The quest's current stage; D-pad left / right (or **L**) changes it. It takes effect after a loading zone. |
+
+### 2.9 Settings
 
 The settings menu lists its menus: **menu settings**, **input display**, **levitate**, **frame advance** and **rebind
-commands**.
+commands**, and has the **remote control** switch ([2.9.5](#295-remote-control)).
 
 **menu settings**: **language** ([6](#6-languages)), **size** (auto, small 2x, medium 2.5x, large 3x: the menu, watches
 and log), **background opacity** (0 to 100%, 100% at first; below 100% the game shows through, slightly behind) and
@@ -458,6 +794,18 @@ They stay over the item wheel unless **hide over item wheel** is on.
 
 **hide over item wheel** (off at first): the same while the game's item wheel is up.
 
+**hide world overlays over item wheel** (on at first): the overlays drawn in the world (air walls, void out, save
+positions, the hookshot's hook) fade out while the game's item wheel is up, as they do for the pause screen and map,
+and fade in again when it closes. They fade over a third of a second rather than going and coming back at once, so
+opening and closing the wheel quickly doesn't make them flash. Off, they stay over the wheel as they were the moment
+it opened (the game turns its camera for the wheel, so they no longer line up with the picture behind it). Enemy
+health bars still go and come back at once.
+
+**watches while exploring** and **input display while exploring** (both off at first): the watches and the input
+display are hidden while the explorer, **browse currently loaded actors**, placing an actor or the free camera has the controller,
+so they don't cover the picture or the controls bar. On, each stays on screen there. Either way they're back as soon
+as the tool ends, and while this menu is open over it.
+
 **switch keyboard** (on at first): naming something (an archive, a folder, a watch's label) opens the Switch's own
 keyboard, with its controls: the left stick or D-pad between keys, **L** / **R** to move the cursor in the text, **B**
 to delete, **Y** for a space, **+** to finish (touch and a USB keyboard work too). The game waits while it's up.
@@ -466,7 +814,7 @@ shown, sloperinaGZ's own keyboard is used.
 
 **watch box header** (on at first): a small **watches** header over the watches box, underlined.
 
-#### 2.11.1 Input display
+#### 2.9.1 Input display
 
 gz's input display, at the bottom left unless you move it (hidden while the menu is open).
 
@@ -481,7 +829,7 @@ gz's input display, at the bottom left unless you move it (hidden while the menu
 | **position** | The corner it's in on its own, or **custom** (where **move input display position** left it), as the watches box. Not used while it's attached to the watches. |
 | **move input display position** | Move it anywhere: the D-pad glides it (hold to speed up), **L** leaves it there. It's shown while you move it, and so are the watches if they're on. |
 
-#### 2.11.2 Levitate
+#### 2.9.2 Levitate
 
 | Item | What it does |
 |---|---|
@@ -509,7 +857,7 @@ and no landing damage. This does not establish behavior at every surface or duri
 Void protection is not included (what voids Link can be seen with [2.3.3](#233-void-out)). Camera-follow and stationary-position
 pause behavior have not been separately fixed.
 
-#### 2.11.3 Frame advance
+#### 2.9.3 Frame advance
 
 | Item | What it does |
 |---|---|
@@ -521,10 +869,11 @@ Its buttons are the **frame advance** and **run again** commands (**L** and **L 
 rebind commands**). Bound to one button, the game doesn't see that button while frame advance is on; a combination's buttons
 stay the game's. Settings from before the commands with frame advance on **R** become **R** and **R + L3**.
 
-#### 2.11.4 Rebind commands
+#### 2.9.4 Rebind commands
 
 gz's **commands** menu, here **rebind commands**: each of sloperinaGZ's controls and the buttons it's bound to, under **menu**, **frame
-advance**, **link** and **watches and timer**. A bind is up to four buttons pressed in that order (**R**, then
+advance**, **link**, **scene**, **memfiles**, **watches and timer** and **debug**. The **scene** commands, **reload map** ([2.1.2](#212-scene-interaction)) and **end
+cutscene** ([2.3](#23-scene)), the memfile commands and **debug**'s **return to title screen** ([2.8](#28-debug)) start out unbound. A bind is up to four buttons pressed in that order (**R**, then
 **right stick down**); letting go of one ends it, and pressing another button partway through cancels it. When one
 bind is part of another that's also held (**R + D-pad left** holds **D-pad left**), only the bigger one counts, so
 **R + A + D-pad right** resets jump height without also hiding the watches. **run again** takes its buttons in any
@@ -545,7 +894,80 @@ In the settings file each is `bind_<name>=<buttons>`, e.g. `bind_menu=R + rs-dow
 button names: `A B X Y L R ZL ZR L3 R3 plus minus d-up d-down d-left d-right ls-up ls-down ls-left ls-right rs-up
 rs-down rs-left rs-right SL SR`.
 
-### 2.12 About
+#### 2.9.5 Remote control
+
+**remote control** (off at first) lets a script or a tool on the PC use sloperinaGZ without the controller: it runs the
+lines of a text file as if each were pressed or chosen in the menu. Nothing happens while it's off.
+
+With it on, sloperinaGZ looks ten times a second for `sloperinaGZ/remote/cmd.txt` on the SD card (on an emulator, its
+virtual SD card: a folder on the PC). It reads the file, deletes it (so the next can be written) and runs its lines in
+order on the game's thread. What each line did is added to `sloperinaGZ/remote/out.txt` and to the log.
+`python3 tools/remote.py "fire savepos" "wait 30" "fire loadpos"` writes the file and prints the answers; write
+`cmd.txt` under another name and rename it, so it's never read half written.
+
+| Line | What it does |
+|---|---|
+| `fire <command> [frames]` | A command of **rebind commands**, by its name in the settings file (`savepos`, `loadpos`, `ragdoll`, `levitate`, `timer`...), as if its buttons were pressed now; held for that many frames more (`rise`, `sink`, `hover`). |
+| `do <menu path>` | Chooses a menu item: an action runs, a checkbox flips, an option moves to its next choice, a **return** goes back a level in the menu on screen. |
+| `set <menu path> = <value>` | Sets a checkbox (`on` / `off`), an option (a choice's text or number) or a number. |
+| `get <menu path>` | The item's value. |
+| `list [<menu path>]` | A menu's items: number, kind, name and value. Without a path, the top menu. |
+| `open [<menu path>]` | Opens the menu on the screen at that menu, or at that item of its menu with the cursor on it (without a path, the top menu): for a look at it, or a screenshot. |
+| `menu` | What the menu on screen shows: `menu closed`, or `menu open path=[<menu path>] cursor=@<item number> kind=<its kind> editing=<0\|1> line=[<its line>]`. For a tool that presses the menu's own buttons and wants to know where they took it. |
+| `wait <frames>` | The next line runs that many frames later. |
+| `repeat <n>` ... `end` | Runs the lines between that many times (up to four inside one another): with `wait` and `input`, a sequence of any length. |
+| `wait until <condition> [max <frames>]` | The next line runs once the condition holds (see below); an error after `max` frames (1,800 unless said), Held frames don't count: held by frame advance's buttons it waits on, and goes on when the game runs; held by the script's own `pause` or `step` (nothing else would let it go) it ends with an error (`talk`, `choose` and `place` too). |
+| `repeat until <condition> [max <rounds>]` ... `end` | Runs the lines between until the condition holds at the `end` (so at least once); an error after `max` rounds (100 unless said). |
+| `onerr stop` / `onerr go` | `stop`: the script ends at the first line that fails (with what that line was waiting for), and `out.txt` says `end (onerr stop)`. `go` (each script's start): it carries on. |
+| `pause` | Holds the game as frame advance does (frame advance needn't be on). |
+| `step [frames]` | Lets that many frames through (one unless said), then holds the game again. Pauses first if the game was running. |
+| `run` | Lets the game run again. |
+| `input <buttons> [ls <x> <y>] [rs <x> <y>] [for <frames>]` | Buttons and sticks for the game, on top of the controller's: names with `+` between (`A+ZL`, at most four), a number (`0x41`) or `-` for none; a stick is -32767 to 32767 each way. For one frame unless said; `for 0` lasts until the next `input`; `input off` ends it. The menu's shortcuts don't see these buttons: use `fire` for those. |
+| `status` | The menu screen that's up (`screen`: `None` in play, `Loading`, `ItemMenu`, `GameOver`...), the item wheel (`wheel`: `closed`, `opening`, `open`), the message window (`dialog`: `closed`, `typing`, `waiting` for A, `turning` the page, `choices` appearing, `choice:<n>` with the cursor on option n) and its message (`msg`, e.g. `Npc_Hylia_Soldier_008_Child:Talk_03`), the event that's running (`event`, its current flow), the game's frame counter, the map, where Link is and which way he faces (`facing`, degrees), how he moves (`vy`, `hs`: his speed up and across), what he holds and has on ZR (`hand`, `zr`), whether ZL has a target (`lock`: 2 yes, 3 no), whether he's on the ground, his main and weapon action ids (`act`, `wpn`), whether the menu and the game's pause screen are open, whether the game is held, and the warp's state. `vy` and `hs` are the velocity as the game last set it, so they can keep a value while Link stands still (after a landing, for one). |
+| `trace <frames>` / `trace off` | A line for each of the next frames, without holding the script up: `<line> t y= vy= hs= x= z= hand= zr= paused= lock= ground= act= wpn=`. |
+| `actors [metres]` | The running actors within that distance of Link (6 unless said), nearest first, by the game's names, with where each is (`x y z`) and its address (for `drown` and `peek`; spawned actors that `actor` doesn't list are here too). |
+| `spawn <actor> [metres]` | The game makes that actor that far in front of Link (2 m unless said), facing him, as **debug > actors > quick spawn** does; the line ends once it's running in the scene (`ok spawn <actor>: made after <n> frames`), or with `err` if the game refused it or it didn't appear within 600 frames. Only the names the game has (those in quick spawn's **all** lists, and the animals), in any case (`Enemy_Wolfos`). |
+| `place <x> <y> <z> [facing]` | Puts Link on that spot of this map as **load position** does, and goes on once he's there and load position has let go of him (it loads the position again while it only found him; an error after 120 frames). With a facing (degrees, 0 = +z) he is turned to it; without, he faces as he did. |
+| `place near <actor> [metres]` | Puts Link that far (1.2 m unless said) from the nearest actor of that name, on the side he's on, facing it. |
+| `title` | Goes back to the game's title screen from whatever the game is doing (as **debug > return to title screen**), also with the game held (it's let go). `ok` once Link is gone and the game is at (or fading to) its title screen; `err` with the reason if it couldn't start (already at the title screen) or the game didn't leave play within a minute. Whatever isn't saved is lost, as with the pause screen's Return to Title. |
+| `talk [max <frames>]` | Presses A through the message windows while the text types or waits, until the talk is over (no event and no window for 10 frames) or a choice comes up (a choice that's up when it starts doesn't count). |
+| `choose <n>` | At a choice, moves the cursor to option n (0 = the first) and takes it. |
+| `flag <field> [value]` | Reads a saved Bool or Int field (by its name, e.g. `Market_Item_Bottle_TutorialEvent_Started`, or a `0x` hash), or sets it. |
+| `str <field> [value]` | The same for a String field; `-` sets it empty. |
+| `event <name> [here \| actor <name> \| at <x> <y> <z> [facing]]` | Starts a game event by its name (a row of the game's `RSDB/EventSetting` table, e.g. `Item_Bottle_TutorialEvent_Animal_Insect_GetEvent`), as the game's own event request does. The starter, whose place an event like that one puts its actors at, is Link (`here`), the nearest actor of that name, or a spot; without one it's the world's origin. |
+| `echo <text>` | Puts the text in `out.txt` (a marker). |
+| `peek <hex address> [bytes]` | Memory at that address (rounded down to 8), as 8-byte words, 64 bytes or up to 256: for finding where the game keeps something. |
+| `actor <name>` | Each actor of that name: its address, its layout instance id and how many paths it walks (the **path** option). |
+| `drown <name \| 0xactor> [show]` | Puts the drown timer watches on the first animal of that name, or the actor at that address (as **drown timer watches** does, without adding them to the list), and says what it is (**cucco**, **dog**, **horse** or **doesn't drown**), what its drown state, drown timer, fade timer and respawn in watches read now and where it comes back. **show** flips its **respawn point** too. |
+| `aidump <name>` | To the log (`sloperinaGZ/log.txt`), for each actor of that name: its drowning module's controller, unit and counters (their node indices and frames left), its home, its WarpPos and where it comes back. |
+| `doortimer <name>` | Puts the door close watch on the first door of that name (as **close timer watch** does, without adding the watch to the list) and says what it reads now: the frames left, or **closed**. |
+| `findref <hex>` | For finding what the game keeps: where Link's components (two pointers deep) hold that value, or for an actor's address also its components, attention sender and id. |
+| `id <word>` | The word that starts this script's lines in `out.txt` (otherwise `-`), to tell them from another's. |
+
+**Conditions** for `wait until` and `repeat until`: `control` (the game in play, no event, no message window, not
+paused), `still` (control, and Link at rest for 8 frames: after a warp he slides in, and the item wheel won't open
+until he has stopped), `moved [metres]` (control, and Link more than that far, 1 m unless said, from where the wait
+began: a warp or a teleport has landed), `map <name>` (that map, loaded and in play), `dialog`, `nodialog`, `choice`,
+`event`, `noevent`, `paused`, `unpaused`, `wheel` (the item wheel open and taking the stick), `zr <item number>`
+(`status` shows the number), `actor <name> [within <metres>]` (10 m unless said) and `value <menu path> = <value>`
+(the item's value as `get` shows it: the whole of it, its number, or the name in its brackets, `bug` for
+`10 (bug)`).
+
+A **menu path** is the names from the top menu down with `/` between them (or, starting `~/`, from the menu on the screen: a guard's menu opened from the actor browser, `~/vision`), in any case: `cheats/infinite magic`,
+`scene/end cutscene`, `settings/frame advance/enabled`. `name#2` is the second item of that name in its menu and `@7`
+the menu's item number 7 (as `list` numbers them), for lines with no name. The names are the English ones whatever the
+language. An item that opens something to type or pick in (a keyboard, a list) needs the menu and isn't run.
+
+Each line of `out.txt` is `<frame> <id> <line number> ok <what happened>` or `... err <why not>`, with the game's
+frame counter when it ran, and `<frame> <id> end` closes a script. A script waits where a line does (`wait`, `step`,
+`pause`, `run`), so "the same input on the same frame after loading a position" is a script, not a matter of timing
+on the PC: `fire loadpos`, `wait 60`, `pause`, `input A for 1`, `step 30`, `status`. While the game is held `wait`
+can't pass (no frames do: use `step`), and a `fire` takes effect on the first frame let through. A script that ends
+with the game held leaves it held for the next one; `run`, or turning **remote control** off, lets it go on.
+
+At most 65,535 bytes a script, and 64 of its lines a frame. Blank lines and lines that start with `#` are skipped.
+
+### 2.10 About
 
 The name and version, the build date ("Build Date: ..."), and the website.
 
@@ -554,11 +976,12 @@ The name and version, the build date ("Build Date: ..."), and the website.
 | What | Where | Notes |
 |---|---|---|
 | Menu | Top left, under the D-pad icon | Always on top. |
-| Watches | The corner you choose, or anywhere | [2.7](#27-watches) |
+| Watches | The corner you choose, or anywhere | [2.6](#26-watches) |
 | Log | Bottom right | What you just did; stays a second, then fades. gz's grey text with a shadow. |
-| Input display | Bottom left, or the corner you choose, or anywhere, or attached above or below the watches | [2.11.1](#2111-input-display); in the bottom left, it moves above the watches if they're there too. |
+| Input display | Bottom left, or the corner you choose, or anywhere, or attached above or below the watches | [2.9.1](#291-input-display); in the bottom left, it moves above the watches if they're there too. |
 | Pause icon | Top left | Two bars: paused by frame advance. |
 | Air walls | Over the game | [2.3.1](#231-environment) |
+| Guard vision | Over the game | [2.3.1](#231-environment) |
 | Save slots | Over the game | [2.3.2](#232-save-position) |
 | Void out | Over the game | [2.3.3](#233-void-out) |
 
@@ -581,13 +1004,25 @@ game's pause screen closed):
   menu, the watches, the input display and the log stay live over it. The menu can be opened and used while
   paused; its button works the menu then. (If the game's picture is larger than 2560x1440, the last frame stays
   on screen as it was and a menu opened while paused can't be seen; run again then closes it.)
+- **The free camera and the actor browser work while paused** (**debug > free camera** or its bind, **debug > actors
+  > browse currently loaded actors**, the explorer): the game goes on drawing with its world stopped (the game's
+  own pause, as its pause screen's, made to leave its camera running), so you can fly the camera and step from actor
+  to actor with every control as when the game runs, and nothing in the world moves meanwhile: Link, the actors,
+  a boomerang in flight stay exactly where they were. With the free camera, frame advance's button works as ever:
+  a tap plays one frame (the world moves on by just that one, the camera staying where you put it), held they play
+  one after another; and with the game running, a tap pauses it with the camera kept. (In the actor browser it
+  waits, as its **L** and **R** are its own, and so does **run again**, whose **L3** is the camera's.) Leaving it
+  (**B**, or unticking the free camera) holds the game again where it was, with its own view back; the next tap
+  plays the very next frame. **One catch:** an actor that was off the screen when the game paused isn't
+  drawn while it's paused (what's drawn is decided in each actor's own update, which is what's stopped); the browser
+  still steps to it and shows its options, and it's back as soon as a frame plays.
 
 ## 5 Settings file
 
 Settings are saved on the SD card in `sloperinaGZ/settings.ini` (on an emulator, its virtual SD card) a couple of
 seconds after you close the menu. It's plain `key=value` text: cheats, watches (which, in what order, their types,
 names and whether shown), the watches box, menu size, background, hiding in game menus, language, input display,
-levitate, frame advance, save position, flag logging, void out and the commands' binds. Delete it to go back to the defaults. Your game saves are never touched.
+levitate, frame advance, save position, flag logging, void out, remote control and the commands' binds. Delete it to go back to the defaults. Your game saves are never touched. The markers of **debug > mark coordinates** are in their own file, `sloperinaGZ/markers.txt`.
 
 The game's pictures sloperinaGZ uses (the controllers in the input display, the menus' parts, the item icons)
 are kept in `sloperinaGZ/cache/` once they're made from your copy of the game, so later starts don't have to make

@@ -32,6 +32,7 @@
 
 bool warp_arrival_cutscenes;
 
+static bool silent_arrival;
 static const warp_map_t *target_map;
 static const spawn_t *target_spawn;
 static enum {
@@ -68,9 +69,15 @@ static const char *arrival_event(const spawn_t *spawn)
 }
 
 /* After the game has reserved our map: what the event's own reservation got wrong for spawns
- * without a starter (Dm_SY_BancChangeGo always names the spawn as the starter). */
+ * without a starter (Dm_SY_BancChangeGo always names the spawn as the starter), or when a memfile
+ * requests silent arrival without any arrival event/camera. */
 static void fix_reservation(const spawn_t *spawn)
 {
+  if (silent_arrival) {
+    gd_set_str(GD_STR_STARTER, "");
+    gd_set_str(GD_STR_EVENT, "");
+    return;
+  }
   if (spawn->starter)
     return;
   gd_set_str(GD_STR_STARTER, "");
@@ -162,26 +169,33 @@ static void log_refusal(uintptr_t manager)
     }
     pending[n] = 0;
   }
-  log_printf("warp: refused with manager flags %x, running event \"%s\", event running %d", (unsigned)flags,
+  log_printf("event request refused with manager flags %x, running event \"%s\", event running %d", (unsigned)flags,
              pending, sys_ptr(manager + 0x68) != 0);
 }
 
-static bool request_warp_event(const warp_map_t *map, const spawn_t *spawn)
+bool warp_event_running(void)
+{
+  uintptr_t manager_holder = sys_ptr(MAIN(z64hd_game->event_mgr_ptr));
+  uintptr_t manager = manager_holder ? sys_ptr(manager_holder) : 0;
+  return manager && sys_ptr(manager + 0x68) != 0; /* the running event, as the acceptance checks (log_refusal) */
+}
+
+/* Start a request for the event `name` in `request`, as the node does; the event manager, or 0 (nothing built). */
+static void *begin_request(const char *name)
 {
   uintptr_t manager_holder = sys_ptr(MAIN(z64hd_game->event_mgr_ptr));
   void *manager = (void *)(manager_holder ? sys_ptr(manager_holder) : 0);
   if (!manager)
-    return false;
+    return 0;
   memset(request, 0, sizeof(request));
   MAIN_FN(req_ctor_t, z64hd_game->event_req_ctor)(request);
-  set_game_string(request + Z64HD_EVENT_REQ_NAME, "Dm_SY_BancChangeGo");
-  snprintf(pos_air, sizeof(pos_air), "%s_Air", spawn->pos);
-  static const bool no = false;
-  bool ok = add_param("NextBanc", Z64HD_EVENT_PARAM_STRING, map->name) &&
-            add_param("NextStartPos", Z64HD_EVENT_PARAM_STRING, spawn->pos) &&
-            add_param("NextStartPosAir", Z64HD_EVENT_PARAM_STRING, pos_air) &&
-            add_param("BootEventName", Z64HD_EVENT_PARAM_STRING, arrival_event(spawn)) &&
-            add_param("IsCheckAir", Z64HD_EVENT_PARAM_BOOL, &no);
+  set_game_string(request + Z64HD_EVENT_REQ_NAME, name);
+  return manager;
+}
+
+/* Submit the request begun (if its params went in: ok) and destroy it. */
+static bool finish_request(void *manager, bool ok)
+{
   if (ok) {
     ok = MAIN_FN(req_submit_t, z64hd_game->event_req_submit)(manager, request);
     if (!ok)
@@ -189,6 +203,51 @@ static bool request_warp_event(const warp_map_t *map, const spawn_t *spawn)
   }
   destroy_request();
   return ok;
+}
+
+static bool request_warp_event(const warp_map_t *map, const spawn_t *spawn)
+{
+  void *manager = begin_request("Dm_SY_BancChangeGo");
+  if (!manager)
+    return false;
+  snprintf(pos_air, sizeof(pos_air), "%s_Air", spawn->pos);
+  static const bool no = false;
+  bool ok = add_param("NextBanc", Z64HD_EVENT_PARAM_STRING, map->name) &&
+            add_param("NextStartPos", Z64HD_EVENT_PARAM_STRING, spawn->pos) &&
+            add_param("NextStartPosAir", Z64HD_EVENT_PARAM_STRING, pos_air) &&
+            add_param("BootEventName", Z64HD_EVENT_PARAM_STRING, arrival_event(spawn)) &&
+            add_param("IsCheckAir", Z64HD_EVENT_PARAM_BOOL, &no);
+  return finish_request(manager, ok);
+}
+
+bool warp_request_event(const char *name)
+{
+  void *manager = begin_request(name);
+  return manager && finish_request(manager, true);
+}
+
+bool warp_request_event_from(const char *name, const float transform[12], uintptr_t actor)
+{
+  /* the starter's handle (+0x38) is the request's SUB_A, which destroy_request destroys */
+  if (!z64hd_game->event_req_starter_mtx || !z64hd_game->actor_handle_entry ||
+      z64hd_game->event_req_starter_mtx + 0x38 != Z64HD_EVENT_REQ_SUB_A)
+    return false;
+  void *manager = begin_request(name);
+  if (!manager)
+    return false;
+  /* The transform, then the handle: its entry (+8) and id (+0x10) only. Its owned flag (+0x15) and count (+0x16)
+   * stay 0 as the constructor left them, so the handle doesn't hold the actor: its destructor (1.1.1
+   * main+0x20B6F0) then just sets the id back to -1 and lets go of nothing. */
+  uint8_t *starter = request + z64hd_game->event_req_starter_mtx;
+  memcpy(starter, transform, 12 * sizeof(float));
+  uintptr_t at = actor + z64hd_game->actor_handle_entry;
+  uintptr_t entry = actor && sys_mapped(at, 8, SYS_PERM_R) ? sys_ptr(at) : 0;
+  uint32_t id;
+  if (entry && sys_read32(entry + 0x48, &id)) {
+    memcpy(starter + 0x38 + 0x08, &entry, sizeof(entry));
+    memcpy(starter + 0x38 + 0x10, &id, sizeof(id));
+  }
+  return finish_request(manager, true);
 }
 
 /* --- fallback: swap the destination of the next exit Link takes ---------------------------------- */
@@ -207,11 +266,19 @@ static void arm_exit_swap(const warp_map_t *map, const spawn_t *spawn)
   gfx_notice("warp ready: walk through any exit or loading zone");
 }
 
+const spawn_t *warp_last_target(const warp_map_t **map)
+{
+  *map = target_map;
+  return target_spawn;
+}
+
 void warp_arm(const warp_map_t *map, const spawn_t *spawn)
 {
   if (state == WARP_ARMED)
     state = WARP_CANCELLED;
+  silent_arrival = false;
   if (request_warp_event(map, spawn)) {
+    gd_set_str(GD_STR_NEXT_MAP, "");
     target_map = map;
     target_spawn = spawn;
     state = WARP_REQUESTED;
@@ -223,10 +290,29 @@ void warp_arm(const warp_map_t *map, const spawn_t *spawn)
   arm_exit_swap(map, spawn);
 }
 
+bool warp_arm_silent(const warp_map_t *map, const spawn_t *spawn)
+{
+  if (state == WARP_ARMED)
+    state = WARP_CANCELLED;
+  silent_arrival = true;
+  if (request_warp_event(map, spawn)) {
+    gd_set_str(GD_STR_NEXT_MAP, "");
+    target_map = map;
+    target_spawn = spawn;
+    state = WARP_REQUESTED;
+    deadline_frame = frame_counter() + REQUEST_TIMEOUT_FRAMES;
+    log_printf("warp: requested Dm_SY_BancChangeGo to %s / %s (silent)", map->name, spawn->pos);
+    return true;
+  }
+  silent_arrival = false;
+  return false;
+}
+
 void warp_cancel(void)
 {
   if (state == WARP_ARMED || state == WARP_REQUESTED) {
     state = WARP_CANCELLED;
+    silent_arrival = false;
     gfx_notice("warp cancelled");
   } else {
     gfx_notice("no warp armed");
@@ -243,10 +329,19 @@ static void wait_for_reservation(void)
   if (next && str_equal(next, target_map->name)) {
     fix_reservation(target_spawn);
     state = WARP_DONE;
-    log_printf("warp: the game reserved %s%s", next, target_spawn->starter ? "" : " (no starter: warp-song arrival)");
+    log_printf("warp: the game reserved %s%s", next,
+               silent_arrival ? " (silent arrival)" : /* not menu text */
+               target_spawn->starter ? "" : " (no starter: warp-song arrival)"); /* not menu text */
+    silent_arrival = false;
   } else if (deadline_passed()) {
-    log_printf("warp: the event didn't start; falling back to the next exit");
-    arm_exit_swap(target_map, target_spawn);
+    if (silent_arrival) {
+      silent_arrival = false;
+      state = WARP_TIMED_OUT;
+      log_printf("warp: silent reservation timed out");
+    } else {
+      log_printf("warp: the event didn't start; falling back to the next exit");
+      arm_exit_swap(target_map, target_spawn);
+    }
   }
 }
 
@@ -284,6 +379,7 @@ void warp_frame(void)
 }
 
 bool warp_pending(void) { return state == WARP_ARMED || state == WARP_REQUESTED; }
+bool warp_requested(void) { return state == WARP_REQUESTED || state == WARP_DONE; }
 bool warp_abandoned(void) { return state == WARP_CANCELLED || state == WARP_TIMED_OUT; }
 
 const char *warp_state(void)

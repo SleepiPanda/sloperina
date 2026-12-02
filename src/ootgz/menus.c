@@ -21,9 +21,24 @@
 #include "levitate.h"
 #include "lock.h"
 #include "position.h"
+#include "quests.h"
 #include "savepos.h"
+#include "memfile.h"
 #include "voidmap.h"
 #include "ragdoll.h"
+#include "title.h"
+#include "actorsmenu.h"
+#include "timeofday.h"
+#include "freecam.h"
+#include "placer.h"
+#include "tpose.h"
+#include "guardview.h"
+#include "hitview.h"
+#include "interactview.h"
+#include "hsstore.h"
+#include "lank.h"
+#include "markers.h"
+#include "remote.h"
 #include "eventskip.h"
 #include "link.h"
 #include "menu.h"
@@ -33,6 +48,7 @@
 #include "lang.h"
 #include "sys.h"
 #include "divetest.h"
+#include "cuccotest.h"
 #include "warp.h"
 #include "watches.h"
 #include "z64hd.h"
@@ -167,7 +183,8 @@ static uint32_t is_get_hash(const char *item)
 
 /* --- link ------------------------------------------------------------------------------------ */
 
-static menu_t m_link;
+static menu_t m_link, m_link_status, m_link_scene, m_link_position, m_link_actions;
+static menu_t m_equips; /* built with the inventory (build_equips), shown under link */
 
 static bool get_lock_x(menu_item_t *it) { return lock_is_set(LOCK_X); }
 static bool get_lock_y(menu_item_t *it) { return lock_is_set(LOCK_Y); }
@@ -175,7 +192,7 @@ static bool get_lock_z(menu_item_t *it) { return lock_is_set(LOCK_Z); }
 static void set_lock_axis(lock_axis_t axis, bool on)
 {
   if (!lock_available()) {
-    gfx_notice("locks need the 1.1.1 game");
+    gfx_notice("locks aren't available on this game version");
     return;
   }
   lock_set(axis, on);
@@ -184,7 +201,15 @@ static void set_lock_x(menu_item_t *it, bool on) { set_lock_axis(LOCK_X, on); }
 static void set_lock_y(menu_item_t *it, bool on) { set_lock_axis(LOCK_Y, on); }
 static void set_lock_z(menu_item_t *it, bool on) { set_lock_axis(LOCK_Z, on); }
 static bool get_ragdoll(menu_item_t *it) { return ragdoll_active(); }
+static bool get_no_void(menu_item_t *it) { return lock_no_void_is_set(); }
+static void set_no_void(menu_item_t *it, bool on) { lock_no_void_set(on); }
 static void set_ragdoll(menu_item_t *it, bool on) { ragdoll_set(on); }
+static bool get_tpose(menu_item_t *it) { return tpose_enabled(); }
+static void set_tpose(menu_item_t *it, bool on) { tpose_set(on); }
+static bool get_hs_force(menu_item_t *it) { return hsstore_force_enabled(); }
+static void set_hs_force(menu_item_t *it, bool on) { hsstore_force_set(on); }
+static bool get_hs_shown(menu_item_t *it) { return hsstore_shown; }
+static void set_hs_shown(menu_item_t *it, bool on) { hsstore_shown = on; }
 
 #define QUARTERS_PER_HEART 4
 #define F_MAX_HEARTS 0xFBE01DA1u /* quarter hearts (game.py INT_HASH) */
@@ -351,6 +376,15 @@ static void act_end_cutscene(menu_item_t *it)
     menu_close(); /* so the skip can be watched */
 }
 
+static void act_return_to_title(menu_item_t *it)
+{
+  const char *problem = title_start();
+  if (problem)
+    gfx_notice(problem);
+  else
+    menu_close(); /* so the way out can be watched */
+}
+
 static void act_reload_map(menu_item_t *it)
 {
   gfx_logf("reload map (%s)", age_wanted() == AGE_ADULT ? "adult" : "child");
@@ -377,10 +411,80 @@ static void text_axis(menu_item_t *it, char *buf, int len)
   }
 }
 
+static void text_js_height(menu_item_t *it, char *buf, int len)
+{
+  char val[32];
+  watch_text(W_JS_HEIGHT, val, sizeof(val));
+  snprintf(buf, len, TF("jump height: %s"), val);
+}
+
+static void act_js_height_reset(menu_item_t *it)
+{
+  gfx_notice(js_height_reset() ? "jump height reset to maximum" : "jump height unavailable or read-only");
+}
+
+/* link > position's x / y / z: d-left/right move Link by the step (L held: ten steps), from where he is, so he isn't
+ * put on a grid. The number is his position in steps; the value shown, metres. */
+static const char *const step_names[] = { "0.01", "0.1", "1", "10" };
+static const double step_sizes[] = { 0.01, 0.1, 1.0, 10.0 };
+static int position_step = 2;
+
+static int get_position_step(menu_item_t *it) { return position_step; }
+static void set_position_step(menu_item_t *it, int step) { position_step = step; }
+
+static bool link_axis(int axis, double *value)
+{
+  vec3f_t pos;
+  if (!link_drawn_pos(&pos))
+    return false;
+  *value = axis == 0 ? pos.x : axis == 1 ? pos.y : pos.z;
+  return true;
+}
+
+static int32_t get_position_axis(menu_item_t *it)
+{
+  double value, steps;
+  if (!link_axis((int)it->data, &value))
+    return NUM_UNKNOWN;
+  steps = value / step_sizes[position_step];
+  if (steps > 1e9 || steps < -1e9)
+    return NUM_UNKNOWN;
+  return (int32_t)(steps < 0 ? steps - 0.5 : steps + 0.5);
+}
+
+static void set_position_axis(menu_item_t *it, int32_t steps)
+{
+  vec3f_t pos;
+  int32_t now = get_position_axis(it);
+  if (now == NUM_UNKNOWN || !link_drawn_pos(&pos))
+    return;
+  double delta = (double)(steps - now) * step_sizes[position_step];
+  double to[3] = { pos.x, pos.y, pos.z };
+  to[it->data] += delta;
+  if (!position_goto_quiet(to[0], to[1], to[2])) /* one still settling: this press is dropped */
+    return;
+  log_printf("link: %c %+.2f to %.2f", "xyz"[it->data], delta, to[it->data]);
+}
+
+static void text_position_axis(menu_item_t *it, char *buf, int len)
+{
+  double value;
+  if (link_axis((int)it->data, &value))
+    snprintf(buf, len, "%.2f", value);
+  else
+    snprintf(buf, len, "-");
+}
+
 static void text_age(menu_item_t *it, char *buf, int len)
 {
   int age = age_current();
   snprintf(buf, len, TF("current age: %s"), T(age == AGE_ADULT ? "adult" : age == AGE_CHILD ? "child" : "-"));
+}
+
+static void text_hs_storage(menu_item_t *it, char *buf, int len)
+{
+  int have = hsstore_have();
+  snprintf(buf, len, TF("hookshot storage: %s"), T(have > 0 ? "yes" : have == 0 ? "no" : "-"));
 }
 
 /* the map as the warps menu names it, with the age */
@@ -414,57 +518,120 @@ static void act_load_position(menu_item_t *it)
 
 static void build_link(void)
 {
-  menu_init(&m_link, "link", 20);
-  /* what can be changed first */
-  menu_item_t *health = menu_add_number(&m_link, "health", get_health, set_health, max_health, fill_health, 0);
+  /* Link's own numbers */
+  menu_init(&m_link_status, "status", 6);
+  menu_item_t *health =
+    menu_add_number(&m_link_status, "current health", get_health, set_health, max_health, fill_health, 0);
   if (health) {
     health->text = health_text;
     health->hint = "d-left/right: change by a quarter heart   L: fill";
   }
   menu_item_t *containers =
-    menu_add_number(&m_link, "heart containers", get_containers, set_containers, max_containers, 0, 0);
+    menu_add_number(&m_link_status, "heart containers", get_containers, set_containers, max_containers, 0, 0);
   if (containers)
     containers->num_min = 1;
-  menu_add_number(&m_link, "rupees", get_rupees, set_rupees, max_rupees, fill_rupees, 0);
-  menu_item_t *age = menu_add_option(&m_link, "age", ARRAY_LEN(age_names), age_names, get_age, set_age, 0);
+  menu_add_number(&m_link_status, "rupees", get_rupees, set_rupees, max_rupees, fill_rupees, 0);
+  menu_item_t *age = menu_add_option(&m_link_status, "age", ARRAY_LEN(age_names), age_names, get_age, set_age, 0);
   if (age)
-    age->hint = "takes effect when the map reloads (reload map, below)";
-  menu_item_t *reload = menu_add_action(&m_link, "reload map", act_reload_map, 0);
+    age->hint = "takes effect when the map reloads (link > scene interaction > reload map)";
+  menu_add_return(&m_link_status);
+
+  /* how the map treats him */
+  menu_init(&m_link_scene, "scene interaction", 5);
+  if (lock_no_void_available()) {
+    menu_item_t *no_void = menu_add_check(&m_link_scene, "no void outs", get_no_void, set_no_void, 0);
+    if (no_void) {
+      no_void->hint = "the game never voids link out: he keeps falling instead";
+      no_void->log_label = "no void outs:";
+    }
+  }
+  menu_item_t *hs_shown = menu_add_check(&m_link_scene, "show hookshot hook", get_hs_shown, set_hs_shown, 0);
+  if (hs_shown)
+    hs_shown->hint = "gold box: the hook out; grey cross: where a hook was put away; red: the shot's aim";
+  menu_item_t *reload = menu_add_action(&m_link_scene, "reload map", act_reload_map, 0);
   if (reload)
-    reload->hint = "L: reload this map at the age above";
-  menu_item_t *save = menu_add_action(&m_link, "save position ({savepos})", act_save_position, 0);
+    reload->hint = "L: reload this map at the age set in link > status";
+  menu_add_return(&m_link_scene);
+
+  /* where he is */
+  menu_init(&m_link_position, "position", 12);
+  static const char *const axis_labels[3] = { "x", "y", "z" };
+  static const char *const axis_hints[3] = { "d-left/right: move link along x by the step (L held: ten steps)",
+                                             "d-left/right: move link up or down by the step (L held: ten steps)",
+                                             "d-left/right: move link along z by the step (L held: ten steps)" };
+  for (int axis = 0; axis < 3; axis++) {
+    menu_item_t *edit = menu_add_number(&m_link_position, axis_labels[axis], get_position_axis, set_position_axis, 0,
+                                        0, axis);
+    if (edit) {
+      edit->num_min = INT32_MIN + 1;
+      edit->text = text_position_axis;
+      edit->hint = axis_hints[axis];
+    }
+  }
+  menu_item_t *step = menu_add_option(&m_link_position, "step (m)", 4, step_names, get_position_step,
+                                      set_position_step, 0);
+  if (step)
+    step->hint = "how far each press of x, y or z moves link";
+  menu_item_t *lock_x = menu_add_check(&m_link_position, "lock X", get_lock_x, set_lock_x, 0);
+  if (lock_x)
+    lock_x->hint = "Hold Link's X (map North/South) where he is; off after a map change";
+  menu_item_t *lock_y = menu_add_check(&m_link_position, "lock Y", get_lock_y, set_lock_y, 0);
+  if (lock_y)
+    lock_y->hint = "Hold Link's Y (height) where he is; off after a map change";
+  menu_item_t *lock_z = menu_add_check(&m_link_position, "lock Z", get_lock_z, set_lock_z, 0);
+  if (lock_z)
+    lock_z->hint = "Hold Link's Z (map East/West) where he is; off after a map change";
+  menu_item_t *save = menu_add_action(&m_link_position, "save position ({savepos})", act_save_position, 0);
   if (save) {
     save->hint = "L: remember where Link is and which way he faces";
     save->log_label = "save position";
   }
-  menu_item_t *load = menu_add_action(&m_link, "load position ({loadpos})", act_load_position, 0);
+  menu_item_t *load = menu_add_action(&m_link_position, "load position ({loadpos})", act_load_position, 0);
   if (load) {
     load->hint = "L: put Link back there (same map only)";
     load->log_label = "load position";
   }
-  menu_item_t *lock_x = menu_add_check(&m_link, "lock X", get_lock_x, set_lock_x, 0);
-  if (lock_x)
-    lock_x->hint = "Hold Link's X (map North/South) where he is; off after a map change";
-  menu_item_t *lock_y = menu_add_check(&m_link, "lock Y", get_lock_y, set_lock_y, 0);
-  if (lock_y)
-    lock_y->hint = "Hold Link's Y (height) where he is; off after a map change";
-  menu_item_t *lock_z = menu_add_check(&m_link, "lock Z", get_lock_z, set_lock_z, 0);
-  if (lock_z)
-    lock_z->hint = "Hold Link's Z (map East/West) where he is; off after a map change";
-  menu_item_t *ragdoll = menu_add_check(&m_link, "ragdoll ({ragdoll})", get_ragdoll, set_ragdoll, 0);
+  menu_add_return(&m_link_position);
+
+  /* things done to him */
+  menu_init(&m_link_actions, "actions", 5);
+  menu_item_t *ragdoll = menu_add_check(&m_link_actions, "ragdoll ({ragdoll})", get_ragdoll, set_ragdoll, 0);
   if (ragdoll) {
     ragdoll->hint = "knock Link over, as a bomb does; he gets up by himself";
     ragdoll->log_label = "ragdoll:";
   }
+  menu_item_t *tpose = menu_add_check(&m_link_actions, "bomb t-pose", get_tpose, set_tpose, 0);
+  if (tpose)
+    tpose->hint = "the ocarina breath glitch: Link t-poses running with a bomb; untick also clears the real one";
+  if (hsstore_force_available()) { /* 1.0.0 only: hidden where the trick doesn't work */
+    menu_item_t *hs_force =
+      menu_add_check(&m_link_actions, "force hookshot storage", get_hs_force, set_hs_force, 0);
+    if (hs_force)
+      hs_force->hint = "a bomb's medium hit the moment a hookshot shot starts";
+  }
+  menu_add_return(&m_link_actions);
+
+  menu_init(&m_link, "link", 19);
+  menu_add_submenu(&m_link, "status", &m_link_status);
+  menu_add_submenu(&m_link, "scene interaction", &m_link_scene);
+  menu_add_submenu(&m_link, "position", &m_link_position);
+  menu_add_submenu(&m_link, "actions", &m_link_actions);
+  menu_add_submenu(&m_link, "equips", &m_equips);
+  lank_menu_add(&m_link); /* beta (lank.c) */
+  menu_item_t *reset_js = menu_add_action(&m_link, "reset jump height", act_js_height_reset, 0);
+  if (reset_js)
+    reset_js->hint = "L: set the threshold to maximum once (also {reset_jump})";
   menu_add_return(&m_link);
   /* what can only be read, under return after a blank line */
   add_blank_line(&m_link);
   menu_add_heading(&m_link, "position");
   for (int axis = 0; axis < 3; axis++)
     menu_add_text(&m_link, text_axis, axis);
+  menu_add_text(&m_link, text_js_height, 0);
   menu_end_group(&m_link);
   menu_add_text(&m_link, text_age, 0);
   menu_add_text(&m_link, text_map, 0);
+  menu_add_text(&m_link, text_hs_storage, 0);
 }
 
 /* --- warps ------------------------------------------------------------------------------------- */
@@ -489,6 +656,7 @@ static void text_warp_state(menu_item_t *it, char *buf, int len)
 static void act_warp(menu_item_t *it)
 {
   gfx_logf("warp to %s", data_warp_maps[it->data2].label);
+  age_prepare_warp();
   warp_arm(&data_warp_maps[it->data2], &data_spawns[it->data]);
   menu_close();
 }
@@ -536,10 +704,26 @@ static void build_places(void)
     menu_add_return(&m_warp_category[cat]);
 }
 
+static const char *const override_age_names[] = { "disabled", "child", "adult" };
+
+static int get_override_age(menu_item_t *it)
+{
+  return age_override() + 1;
+}
+
+static void set_override_age(menu_item_t *it, int choice)
+{
+  age_set_override(choice - 1);
+}
+
 static void build_warps(void)
 {
-  menu_init(&m_warps, "warps", 7);
+  menu_init(&m_warps, "warps", 8);
   menu_add_submenu(&m_warps, "places", &m_places);
+  menu_item_t *override_age = menu_add_option(&m_warps, "override age", ARRAY_LEN(override_age_names),
+                                              override_age_names, get_override_age, set_override_age, 0);
+  if (override_age)
+    override_age->hint = "warp at this age, also into maps made for the other age (e.g. child in gerudo fortress)";
   menu_add_action(&m_warps, "cancel warp", act_cancel_warp, 0);
   menu_add_check(&m_warps, "arrival cutscenes", get_arrival, set_arrival, 0);
   menu_add_return(&m_warps);
@@ -1482,10 +1666,11 @@ static int get_stage(menu_item_t *it)
   return -1;
 }
 
+/* the stage goes through the quest manager where this build's is known (quests.h) */
 static void set_stage(menu_item_t *it, int stage)
 {
   const quest_t *quest = &data_quests[it->data];
-  gd_set_enum(quest->hash, murmur3(quest->stages[stage]));
+  quest_set_stage(quest, murmur3(quest->stages[stage]));
 }
 
 /* the stage's name, lower case */
@@ -1517,7 +1702,8 @@ static void build_story(void)
                                          set_stage, i);
     if (quest) {
       quest->choice_text = stage_text;
-      quest->hint = "d-left/right or L: change stage (applies after a loading zone)";
+      quest->hint = quests_through_manager() ? "d-left/right or L: change stage (the game takes it at once)"
+                                             : "d-left/right or L: change stage (applies after a save load)";
     }
   }
   menu_add_return(&m_story);
@@ -1654,34 +1840,24 @@ static void act_lag_reset(menu_item_t *it)
 
 /* --- watches: the list ------------------------------------------------------------------------------ */
 
-static void act_js_height_reset(menu_item_t *it)
-{
-  gfx_notice(js_height_reset() ? "jump height reset to maximum" : "jump height unavailable or read-only");
-}
-
-static bool get_js_height_lock(menu_item_t *it) { return js_height_lock; }
-static void set_js_height_lock(menu_item_t *it, bool on)
-{
-  js_height_lock = on;
-  if (on && !js_height_reset())
-    gfx_notice("jump height lock: waiting for writable player");
-}
-
 /* A row of the list, gz's buttons: the red cross (remove); the wrench (show the value in debug >
- * memory) when it has an address; the label (rename it with gz's keyboard); the type switch; then
- * the value and the arrows that move it up or down the list. d-left/right picks a button, L presses
- * it (the type: the next one). it->data = the row's index in watch_list.
+ * memory) when it has an address; the padlock (freeze/unfreeze its value) when lockable; the label
+ * (rename it with gz's keyboard); the type switch; then the value and the arrows that move it up or
+ * down the list. d-left/right picks a button, L presses it (the type: the next one). it->data = the
+ * row's index in watch_list.
  * The checkbox after the cross shows or hides the watch on screen without taking it off the list.
- * Columns in the line: cross 0, checkbox 2, wrench 5, label 7, type 20, value 28, arrows. */
-enum { PART_REMOVE, PART_SHOW, PART_WRENCH, PART_LABEL, PART_TYPE, PART_UP, PART_DOWN };
+ * Columns in the line: cross 0, checkbox 2, wrench 5, lock 7, label 9, type 22, value 30, arrows. */
+enum { PART_REMOVE, PART_SHOW, PART_WRENCH, PART_LOCK, PART_LABEL, PART_TYPE, PART_UP, PART_DOWN };
 #define MAX_ROW_PARTS 8
 #define WATCH_LABEL_SIZE 24
 #define WATCH_LABEL_W 12 /* the label's column ("%-12.12s" in watch_row) */
-#define ROW_VALUE_W 20
+#define WATCH_TYPE_W 5   /* inner width of "< ... >" (fits "flags" without shifting columns) */
+#define ROW_VALUE_W 12
 #define COL_SHOW 2       /* the checkbox (two cells): shown in the on-screen box or not */
 #define COL_WRENCH 5
-#define COL_LABEL 7
-#define COL_VALUE 28
+#define COL_LOCK 7
+#define COL_LABEL 9
+#define COL_VALUE 30
 #define COL_UP (COL_VALUE + ROW_VALUE_W + 1)
 #define COL_DOWN (COL_UP + 2)
 
@@ -1695,6 +1871,8 @@ static int row_parts(const watch_entry_t *entry, int *parts)
   parts[count++] = PART_SHOW;
   if (watch_entry_has_address(entry))
     parts[count++] = PART_WRENCH;
+  if (watch_entry_can_lock(entry))
+    parts[count++] = PART_LOCK;
   parts[count++] = PART_LABEL;
   if (n_types)
     parts[count++] = PART_TYPE;
@@ -1721,12 +1899,24 @@ static void watch_row(menu_item_t *it, char *buf, int len)
   char label[WATCH_LABEL_SIZE], value[48];
   int n_types, current;
   const char *const *types = watch_entry_types(entry, &n_types, &current);
-  watch_entry_display_label(entry, label, sizeof(label));
+  watch_entry_label(entry, label, sizeof(label));
   watch_entry_text(entry, value, sizeof(value));
-  snprintf(buf, len, "%c%c %c %-12.12s %s%-3s%s %-*.*s %c %c", entry->hidden ? GFX_CHECK_OFF : GFX_CHECK_ON,
-           GFX_WIDE_REST, watch_entry_has_address(entry) ? GFX_ICON_WRENCH : ' ', label, n_types ? "< " : "  ",
-           n_types ? types[current] : "", n_types ? " >" : "  ", ROW_VALUE_W, ROW_VALUE_W, value, GFX_ICON_UP,
-           GFX_ICON_DOWN);
+  char lock_icon = watch_entry_can_lock(entry) ? (watch_entry_is_locked(entry) ? GFX_ICON_LOCK : GFX_ICON_UNLOCK) : ' ';
+  char type_col[WATCH_TYPE_W + 3];
+  if (n_types) {
+    const char *t = types[current];
+    int tlen = (int)strlen(t);
+    if (tlen > WATCH_TYPE_W)
+      tlen = WATCH_TYPE_W;
+    int lpad = (WATCH_TYPE_W - tlen) / 2;
+    int rpad = WATCH_TYPE_W - tlen - lpad;
+    snprintf(type_col, sizeof(type_col), "<%*s%.*s%*s>", lpad, "", tlen, t, rpad, "");
+  } else {
+    snprintf(type_col, sizeof(type_col), "%*s", WATCH_TYPE_W + 2, "");
+  }
+  snprintf(buf, len, "%c%c %c %c %-12.12s %s %-*.*s %c %c", entry->hidden ? GFX_CHECK_OFF : GFX_CHECK_ON,
+           GFX_WIDE_REST, watch_entry_has_address(entry) ? GFX_ICON_WRENCH : ' ', lock_icon, label, type_col,
+           ROW_VALUE_W, ROW_VALUE_W, value, GFX_ICON_UP, GFX_ICON_DOWN);
 }
 
 /* where the chosen button is in the line (the line starts with the cross: "x " + the row text) */
@@ -1745,9 +1935,13 @@ static bool watch_cursor(menu_item_t *it, const char *line, int *start, int *len
       *start = COL_WRENCH;
       *len = 1;
       return true;
+    case PART_LOCK:
+      *start = COL_LOCK;
+      *len = 1;
+      return true;
     case PART_LABEL: {
       char label[WATCH_LABEL_SIZE];
-      watch_entry_display_label(&watch_list[it->data], label, sizeof(label));
+      watch_entry_label(&watch_list[it->data], label, sizeof(label));
       *start = COL_LABEL;
       *len = clamp_int((int)strlen(label), 1, WATCH_LABEL_W);
       return true;
@@ -1812,7 +2006,7 @@ static void watch_press(menu_item_t *it, int part)
     return;
   watch_entry_t *entry = &watch_list[index];
   char label[WATCH_LABEL_SIZE];
-  watch_entry_display_label(entry, label, sizeof(label));
+  watch_entry_label(entry, label, sizeof(label));
   int button = row_part(it);
   switch (button) {
     case PART_REMOVE:
@@ -1832,6 +2026,12 @@ static void watch_press(menu_item_t *it, int part)
         gfx_logf("%s: not in memory right now", label);
       break;
     }
+    case PART_LOCK:
+      if (watch_toggle_lock(index))
+        gfx_logf("%s %s", label, watch_entry_is_locked(entry) ? "locked" : "unlocked");
+      else
+        gfx_logf("%s: can't lock right now", label);
+      break;
     case PART_LABEL:
       osk_open("watch label", entry->label[0] ? entry->label : label, OSK_MAX, watch_renamed, index);
       break;
@@ -2009,9 +2209,18 @@ static void tools_press(menu_item_t *it, int part)
 
 /* --- watches: the menu ----------------------------------------------------------------------------- */
 
+bool freecam_show_watches;
+static bool get_freecam_watches(menu_item_t *it) { return freecam_show_watches; }
+static void set_freecam_watches(menu_item_t *it, bool on) { freecam_show_watches = on; }
+
 static void add_watches_box_items(void)
 {
   menu_add_check(&m_watches, "show on screen", get_shown, set_shown, 0);
+  menu_item_t *freecam = menu_add_check(&m_watches, "show in free camera", get_freecam_watches, set_freecam_watches, 0);
+  if (freecam) {
+    freecam->hint = "keep the watches on screen while the free camera is on";
+    freecam->log_label = "watches in free camera:";
+  }
   menu_add_heading(&m_watches, "watches box");
   menu_add_option(&m_watches, "position", GFX_NPLACES, watches_corner_names, get_corner, set_corner, 0);
   menu_item_t *move = menu_add_action(&m_watches, "move watches position", act_move_panel, MOVE_WATCHES);
@@ -2088,13 +2297,6 @@ static void fill_watches(void)
   menu_add_heading(&m_watches, "watches");
   add_watch_rows();
   add_watch_tools(on_tools, tools_part);
-  menu_add_heading(&m_watches, "jump height");
-  menu_item_t *reset_js = menu_add_action(&m_watches, "reset jump height", act_js_height_reset, 0);
-  if (reset_js)
-    reset_js->hint = "L: set the threshold to maximum once (also {reset_jump})";
-  menu_item_t *lock_js = menu_add_check(&m_watches, "lock jump height", get_js_height_lock, set_js_height_lock, 0);
-  if (lock_js)
-    lock_js->hint = "Keep maximum height each frame; off after restarting";
   menu_add_heading(&m_watches, "timer");
   menu_add_action(&m_watches, "start/stop timer", act_timer_toggle, 0);
   menu_add_action(&m_watches, "reset timer", act_timer_reset, 0);
@@ -2108,15 +2310,18 @@ static void fill_watches(void)
   watches_built = watch_version;
 }
 
+static void markers_sync(void);
+
 void watches_sync(void)
 {
   if (watches_built != watch_version)
     fill_watches();
+  markers_sync();
 }
 
 static void build_watches(void)
 {
-  menu_init(&m_watches, "watches", WATCH_ROWS + 19);  /* the watches, their 2 arrows, the rest */
+  menu_init(&m_watches, "watches", WATCH_ROWS + 16);  /* the watches, their 2 arrows, the rest */
   fill_watches();
   menu_init(&m_watch_add, "known watches", W_COUNT + 1);
   m_watch_add.parent = &m_watches; /* opened from the folder button */
@@ -2132,7 +2337,7 @@ static void build_watches(void)
 
 /* --- scene ------------------------------------------------------------------------------------ */
 
-static menu_t m_scene, m_collision;
+static menu_t m_scene, m_collision, m_air_walls, m_guards, m_actor_ranges, m_hitboxes;
 
 static bool get_air_walls_shown(menu_item_t *it)
 {
@@ -2209,6 +2414,57 @@ static void text_air_wall_summary(menu_item_t *it, char *buf, int len)
   char summary[64];
   airwall_summary(summary, sizeof(summary));
   snprintf(buf, len, TF("count  %s"), summary);
+}
+
+static bool get_guard_vision(menu_item_t *it)
+{
+  return guardview_shown;
+}
+
+static void set_guard_vision(menu_item_t *it, bool on)
+{
+  guardview_shown = on;
+}
+
+static bool get_guard_paths(menu_item_t *it)
+{
+  return guardview_paths;
+}
+
+static void set_guard_paths(menu_item_t *it, bool on)
+{
+  guardview_paths = on;
+}
+
+static bool get_interact_ranges(menu_item_t *it) { return interactview_shown; }
+static void set_interact_ranges(menu_item_t *it, bool on) { interactview_shown = on; }
+static bool get_interact_part(menu_item_t *it) { return interactview_parts[it->data]; }
+static void set_interact_part(menu_item_t *it, bool on) { interactview_parts[it->data] = on; }
+
+static bool get_hitboxes(menu_item_t *it) { return hitview_shown; }
+static void set_hitboxes(menu_item_t *it, bool on) { hitview_shown = on; }
+static int get_hitbox_style(menu_item_t *it) { return hitview_style[it->data]; }
+static void set_hitbox_style(menu_item_t *it, int style) { hitview_style[it->data] = style; }
+static bool get_hitbox_link_only(menu_item_t *it) { return hitview_link_only; }
+static void set_hitbox_link_only(menu_item_t *it, bool on) { hitview_link_only = on; }
+static bool get_hitbox_xray(menu_item_t *it) { return hitview_xray; }
+static void set_hitbox_xray(menu_item_t *it, bool on) { hitview_xray = on; }
+static bool get_hitbox_guard(menu_item_t *it) { return hitview_guard; }
+static void set_hitbox_guard(menu_item_t *it, bool on) { hitview_guard = on; }
+
+static void text_hitboxes(menu_item_t *it, char *buf, int len)
+{
+  hitview_text(buf, len);
+}
+
+static void text_interact_ranges(menu_item_t *it, char *buf, int len)
+{
+  interactview_text(buf, len);
+}
+
+static void text_guard_vision(menu_item_t *it, char *buf, int len)
+{
+  guardview_text(buf, len);
 }
 
 static void text_air_wall_link(menu_item_t *it, char *buf, int len)
@@ -2288,6 +2544,16 @@ static void set_voids_ring(menu_item_t *it, bool on)
   voidmap_ring = on;
 }
 
+static bool get_voids_shift(menu_item_t *it)
+{
+  return voidmap_shift;
+}
+
+static void set_voids_shift(menu_item_t *it, bool on)
+{
+  voidmap_shift = on;
+}
+
 static bool get_voids_areas(menu_item_t *it)
 {
   return voidmap_areas;
@@ -2296,6 +2562,16 @@ static bool get_voids_areas(menu_item_t *it)
 static void set_voids_areas(menu_item_t *it, bool on)
 {
   voidmap_areas = on;
+}
+
+static bool get_voids_bounds(menu_item_t *it)
+{
+  return voidmap_bounds;
+}
+
+static void set_voids_bounds(menu_item_t *it, bool on)
+{
+  voidmap_bounds = on;
 }
 
 static bool get_voids_xray(menu_item_t *it)
@@ -2319,7 +2595,7 @@ static menu_t m_voids;
 
 static void build_voids(void)
 {
-  menu_init(&m_voids, "void out", 8);
+  menu_init(&m_voids, "void out", 10);
   menu_item_t *show = menu_add_check(&m_voids, "show", get_voids_shown, set_voids_shown, 0);
   if (show) {
     show->hint = "where the game's ground map voids link, round link";
@@ -2343,11 +2619,23 @@ static void build_voids(void)
     ring->log_label = "void out, fence:";
     ring->indent = 2;
   }
+  menu_item_t *shift = menu_add_check(&m_voids, "where the fence moves", get_voids_shift, set_voids_shift, 0);
+  if (shift) {
+    shift->hint = "green: the fence moves here   red: it stays where it is";
+    shift->log_label = "void out, fence ground:";
+    shift->indent = 2;
+  }
   menu_item_t *areas = menu_add_check(&m_voids, "void areas", get_voids_areas, set_voids_areas, 0);
   if (areas) {
     areas->hint = "purple: placed in the map, link voids inside one   red: link is in it";
     areas->log_label = "void out, areas:";
     areas->indent = 2;
+  }
+  menu_item_t *bounds = menu_add_check(&m_voids, "map's outer box", get_voids_bounds, set_voids_bounds, 0);
+  if (bounds) {
+    bounds->hint = "cyan: 5 units past the ground map's box (sides and floor) link voids";
+    bounds->log_label = "void out, outer box:";
+    bounds->indent = 2;
   }
   menu_item_t *xray = menu_add_check(&m_voids, "through the scenery", get_voids_xray, set_voids_xray, 0);
   if (xray) {
@@ -2391,17 +2679,444 @@ static void build_savepos(void)
   m_savepos.footer = 4;
 }
 
+/* --- memfiles ----------------------------------------------------------------------------- */
+
+static menu_t m_memfiles;
+static const char *const memfile_slot_names[MEMFILE_SLOTS] = { "1", "2", "3", "4", "5" };
+
+static int  get_memfile_slot(menu_item_t *it) { return memfile_slot(); }
+static void set_memfile_slot(menu_item_t *it, int choice) { memfile_set_slot(choice); }
+static bool get_memfile_fast(menu_item_t *it) { return memfile_fast_reload; }
+static void set_memfile_fast(menu_item_t *it, bool on) { memfile_fast_reload = on; }
+static bool get_memfile_session(menu_item_t *it) { return memfile_session; }
+static void set_memfile_session(menu_item_t *it, bool on) { memfile_session = on; }
+static bool get_memfile_actors(menu_item_t *it) { return memfile_actors; }
+static void set_memfile_actors(menu_item_t *it, bool on) { memfile_actors = on; }
+
+static void act_save_memfile(menu_item_t *it)
+{
+  memfile_save(memfile_slot());
+}
+
+static void act_load_memfile(menu_item_t *it)
+{
+  if (memfile_load(memfile_slot()))
+    menu_close(); /* so the load can be watched */
+}
+
+/* import/export: one folder of sloperinaGZ/memfiles at a time. Its path; a row of buttons (new folder, export here,
+ * delete this folder, not at the top); a rule; then the folder's own row (L: up a folder, nothing at the top) and
+ * under it its folders (L opens one) and its .szm files (L on the name reads it into the selected slot, a slot in use
+ * L then L again; L on the x, then L again, deletes it). */
+static menu_t m_memfile_files, m_memfile_delete;
+static int memfile_file_armed = -1, memfile_delete_armed = -1; /* the file a second L imports / deletes */
+static int memfile_listed, memfile_folders; /* the folder's last list */
+
+static void fill_memfile_files(void);
+
+static void text_memfile_path(menu_item_t *it, char *buf, int len)
+{
+  const char *rel = memfile_browsing();
+  snprintf(buf, len, rel[0] ? "memfiles/%s" : "memfiles", rel); /* not menu text */
+}
+
+static void text_memfile_into(menu_item_t *it, char *buf, int len)
+{
+  snprintf(buf, len, TF("slot %d: L on a file imports it, export here writes it"), memfile_slot() + 1);
+}
+
+/* a file's row: its name (L: import), then an x (L: delete); either armed shows "L again: ..." before the name */
+enum { MF_PART_IMPORT, MF_PART_DELETE, MF_FILE_PARTS };
+static const char *const mf_file_hints[MF_FILE_PARTS] = {
+  [MF_PART_IMPORT] = "L: read this file into the selected memfile slot",
+  [MF_PART_DELETE] = "delete this memfile: L, then L again to delete it from the SD card",
+};
+
+/* a file's row, on the grid so its x is in the same column on every row: "- <name, MEMFILE_NAME_MAX wide> x" (armed,
+ * "L again: ..." in the name's place) */
+#define MF_NAME_COL 2                                 /* after "- " */
+#define MF_X_COL    (MF_NAME_COL + MEMFILE_NAME_MAX + 1)
+
+static void text_memfile_file(menu_item_t *it, char *buf, int len)
+{
+  int i = (int)it->data;
+  bool on = &m_memfile_files.items[m_memfile_files.selected] == it;
+  if (memfile_file_armed == i && (!on || it->part != MF_PART_IMPORT))
+    memfile_file_armed = -1; /* the cursor moved off it */
+  if (memfile_delete_armed == i && (!on || it->part != MF_PART_DELETE))
+    memfile_delete_armed = -1;
+  if (i < memfile_folders) {
+    snprintf(buf, len, "%s", memfile_file_name(i));
+    return;
+  }
+  const char *armed = memfile_file_armed == i ? "L again: replace" : memfile_delete_armed == i ? "L again: delete" : 0;
+  char expanded[96];
+  const char *name = armed ? binds_expand(T(armed), expanded, sizeof(expanded)) : memfile_file_name(i);
+  snprintf(buf, len, "- %-*.*s %c", MEMFILE_NAME_MAX, MEMFILE_NAME_MAX, name, GFX_ICON_REMOVE);
+}
+
+static bool memfile_file_cursor(menu_item_t *it, const char *line, int *start, int *len)
+{
+  if (it->part == MF_PART_DELETE) {
+    *start = MF_X_COL;
+    *len = 1;
+  } else {
+    int n = MF_NAME_COL + MEMFILE_NAME_MAX; /* the name, without the padding after it */
+    while (n > MF_NAME_COL && line[n - 1] == ' ')
+      n--;
+    *start = 0;
+    *len = n;
+  }
+  return true;
+}
+
+static void text_memfile_empty(menu_item_t *it, char *buf, int len)
+{
+  snprintf(buf, len, "%s", T("(empty)"));
+}
+
+static void act_memfile_entry(menu_item_t *it)
+{
+  int i = (int)it->data, s = memfile_slot();
+  if (i < memfile_folders) {
+    if (memfile_browse_into(i)) {
+      fill_memfile_files();
+      m_memfile_files.selected = 4; /* the folder's own row: L again goes back up */
+      menu_refresh(&m_memfile_files);
+    }
+    return;
+  }
+  if (memfile_used(s) && memfile_file_armed != i) {
+    memfile_file_armed = i;
+    return;
+  }
+  memfile_file_armed = -1;
+  if (memfile_import(i, s))
+    menu_goto(&m_memfiles);
+}
+
+static void memfile_file_press(menu_item_t *it, int part)
+{
+  int i = (int)it->data;
+  if (part != MF_PART_DELETE) {
+    act_memfile_entry(it);
+    return;
+  }
+  if (memfile_delete_armed != i) {
+    memfile_delete_armed = i;
+    return;
+  }
+  memfile_delete_armed = -1;
+  int selected = m_memfile_files.selected;
+  if (memfile_delete_file(i)) {
+    fill_memfile_files();
+    /* the cursor where the file was: on the next one, or the one before at the end */
+    m_memfile_files.selected = selected < m_memfile_files.n_items - 1 ? selected : m_memfile_files.n_items - 2;
+    menu_refresh(&m_memfile_files);
+  }
+}
+
+/* export here: name it (the slot's map to start with), then write the selected slot into this folder */
+static void memfile_named(const char *text, intptr_t ctx)
+{
+  if (memfile_export((int)ctx, text))
+    fill_memfile_files(); /* the new file in the list */
+}
+
+static void memfile_export_here(void)
+{
+  int s = memfile_slot();
+  if (!memfile_used(s)) {
+    gfx_notice("that memfile is empty");
+    return;
+  }
+  osk_open("memfile name", memfile_slot_map(s), MEMFILE_NAME_MAX, memfile_named, s);
+}
+
+static void memfile_folder_named(const char *text, intptr_t ctx)
+{
+  if (memfile_make_folder(text))
+    fill_memfile_files();
+}
+
+/* delete this folder: a screen of its own, the warning and no / yes, no first (back: no) */
+#define MEMFILE_DELETE_NO 4 /* three lines of warning, a blank, then no */
+
+static void text_memfile_delete(menu_item_t *it, char *buf, int len)
+{
+  int files = memfile_listed - memfile_folders;
+  switch (it->data) {
+    case 0: {
+      char where[MEMFILE_FOLDER_LEN + 16];
+      text_memfile_path(it, where, sizeof(where));
+      snprintf(buf, len, TF("delete %s"), where);
+      break;
+    }
+    case 1:
+      snprintf(buf, len, TF("and everything in it: %d memfile%s, %d folder%s (with what they hold)"), files,
+               files == 1 ? "" : "s", memfile_folders, memfile_folders == 1 ? "" : "s");
+      break;
+    default:
+      snprintf(buf, len, "%s", T("this can't be undone"));
+      break;
+  }
+}
+
+static void act_memfile_delete_no(menu_item_t *it)
+{
+  gfx_logf("%s", T("folder kept"));
+  menu_goto(&m_memfile_files);
+}
+
+static void act_memfile_delete_yes(menu_item_t *it)
+{
+  memfile_delete_folder(); /* then up a folder, or (failed) still on it; its notice says which */
+  fill_memfile_files();
+  m_memfile_files.selected = 1;
+  menu_refresh(&m_memfile_files);
+  menu_goto(&m_memfile_files);
+}
+
+enum { MF_NEW, MF_EXPORT, MF_DELETE, MF_BUTTONS };
+static int mf_buttons[MF_BUTTONS], n_mf_buttons;
+static const char *mf_hints[MF_BUTTONS];
+static const char *const mf_button_hint[MF_BUTTONS] = {
+  [MF_NEW] = "new folder: L names a folder, made in this one",
+  [MF_EXPORT] = "export here: L names the selected slot's memfile, then writes it into this folder",
+  [MF_DELETE] = "delete this folder: asks first, then deletes it and every memfile and folder in it",
+};
+static const char mf_icons[MF_BUTTONS] = {
+  [MF_NEW] = GFX_ICON_FOLDER_ADD, [MF_EXPORT] = GFX_ICON_SAVE_ADD,
+  [MF_DELETE] = GFX_ICON_FOLDER_REMOVE,
+};
+
+static void mf_row_text(menu_item_t *it, char *buf, int len)
+{
+  int n = 0;
+  for (int i = 0; i < n_mf_buttons && n + 4 < len; i++)
+    n += snprintf(buf + n, len - n, "%s%c%c", i ? " " : "", mf_icons[mf_buttons[i]], GFX_WIDE_REST);
+}
+
+static bool mf_row_cursor(menu_item_t *it, const char *line, int *start, int *len)
+{
+  *start = 3 * (it->part < n_mf_buttons ? it->part : 0); /* each two cells and a space */
+  *len = 2;
+  return true;
+}
+
+static void mf_row_press(menu_item_t *it, int part)
+{
+  switch (part < n_mf_buttons ? mf_buttons[part] : MF_NEW) {
+    case MF_EXPORT: memfile_export_here(); break;
+    case MF_DELETE:
+      m_memfile_delete.selected = MEMFILE_DELETE_NO;
+      menu_goto(&m_memfile_delete);
+      break;
+    default: osk_open("folder name", "", MEMFILE_NAME_MAX, memfile_folder_named, 0); break;
+  }
+}
+
+/* the folder's own row, over what's in it: L goes up a folder (at the top, sloperinaGZ/memfiles, nothing) */
+static void text_memfile_parent(menu_item_t *it, char *buf, int len)
+{
+  const char *rel = memfile_browsing(), *last = rel;
+  for (const char *p = rel; *p; p++)
+    if (*p == '/')
+      last = p + 1;
+  snprintf(buf, len, "%s", rel[0] ? last : "memfiles"); /* not menu text */
+}
+
+static void act_memfile_parent(menu_item_t *it)
+{
+  if (!memfile_browsing()[0])
+    return;
+  memfile_browse_up();
+  fill_memfile_files();
+}
+
+/* a line between the buttons and the folder: the game's style draws a heading's rule after it, gz's needs one */
+static const char *const mf_rule_gz = "--------------------------------------"; /* not menu text */
+
+/* the folder looked at: where it is; what to do with it; then it and what's in it, as a tree */
+static void fill_memfile_files(void)
+{
+  int n = memfile_list_files(), folders = memfile_list_folders();
+  memfile_listed = n, memfile_folders = folders;
+  bool top = !memfile_browsing()[0];
+  memfile_file_armed = memfile_delete_armed = -1;
+  menu_reset(&m_memfile_files);
+  menu_item_t *path = menu_add_text(&m_memfile_files, text_memfile_path, 0);
+  if (path)
+    path->plain = true;
+  n_mf_buttons = 0;
+  mf_buttons[n_mf_buttons++] = MF_NEW;
+  mf_buttons[n_mf_buttons++] = MF_EXPORT;
+  if (!top)
+    mf_buttons[n_mf_buttons++] = MF_DELETE;
+  menu_item_t *buttons = menu_add_action(&m_memfile_files, "", 0, 0);
+  if (buttons) {
+    buttons->text = mf_row_text;
+    buttons->cursor = mf_row_cursor;
+    buttons->press = mf_row_press;
+    buttons->n_parts = n_mf_buttons;
+    buttons->part = 1; /* on export here */
+    buttons->part_hints = mf_hints;
+    buttons->grid = true; /* the icons on gz's grid, so the cursor's columns are theirs */
+    buttons->log_label = "";
+    for (int i = 0; i < n_mf_buttons; i++)
+      mf_hints[i] = mf_button_hint[mf_buttons[i]];
+    buttons->hint = mf_hints[0];
+  }
+  menu_item_t *into = menu_add_text(&m_memfile_files, text_memfile_into, 0);
+  if (into)
+    into->plain = true;
+  menu_add_heading(&m_memfile_files, gfx_style == GFX_STYLE_GZ ? mf_rule_gz : "files");
+  menu_end_group(&m_memfile_files);
+  menu_item_t *parent = menu_add_action(&m_memfile_files, "", act_memfile_parent, 0);
+  if (parent) {
+    parent->text = text_memfile_parent;
+    parent->icon = top ? GFX_ICON_FOLDER : GFX_ICON_FOLDER_UP;
+    parent->hint = top ? "sloperinaGZ/memfiles: the top folder" : "L: up a folder, to the one this is in";
+    parent->log_label = "";
+  }
+  for (int i = 0; i < n; i++) {
+    menu_item_t *row = menu_add_action(&m_memfile_files, "", act_memfile_entry, i);
+    if (!row)
+      break;
+    row->text = text_memfile_file;
+    row->log_label = "";
+    row->indent = 1; /* under the folder's own row */
+    if (i < folders) {
+      row->icon = GFX_ICON_FOLDER;
+      row->hint = "L: open this folder";
+    } else {
+      row->press = memfile_file_press;
+      row->cursor = memfile_file_cursor;
+      row->n_parts = MF_FILE_PARTS;
+      row->part = MF_PART_IMPORT;
+      row->first_part = true; /* on its name, never straight onto the x from the buttons above */
+      row->part_hints = mf_file_hints;
+      row->hint = mf_file_hints[MF_PART_IMPORT];
+      row->grid = true; /* a character a cell: the x in one column */
+    }
+  }
+  if (!n) {
+    menu_item_t *empty = menu_add_text(&m_memfile_files, text_memfile_empty, 0);
+    if (empty)
+      empty->indent = 1;
+  }
+  menu_add_return(&m_memfile_files);
+  /* the folder's path, its buttons, the slot line, the rule and the folder's own row stay at the top and its return
+   * at the bottom; what's in it scrolls between */
+  m_memfile_files.pinned = 5;
+  m_memfile_files.pinned_end = 1;
+  m_memfile_files.scroll = 0;
+  menu_refresh(&m_memfile_files);
+}
+
+static void act_memfile_files(menu_item_t *it)
+{
+  if (memfile_busy()) {
+    gfx_notice("memfile is busy");
+    return;
+  }
+  fill_memfile_files(); /* the folder last looked at (sloperinaGZ/memfiles to start with) */
+  m_memfile_files.selected = 1;
+  menu_refresh(&m_memfile_files);
+  menu_goto(&m_memfile_files);
+}
+
+static void text_memfile_slot(menu_item_t *it, char *buf, int len)
+{
+  memfile_slot_text((int)it->data, buf, len);
+}
+
+static void text_memfile_status(menu_item_t *it, char *buf, int len)
+{
+  snprintf(buf, len, "%s", memfile_status());
+}
+
+static void build_memfiles(void)
+{
+  menu_init(&m_memfile_files, "import/export", MEMFILE_FILES_MAX + 8);
+  m_memfile_files.parent = &m_memfiles;
+  menu_init(&m_memfile_delete, "delete this folder?", 8);
+  m_memfile_delete.parent = &m_memfile_files; /* back: no */
+  for (int line = 0; line < 3; line++) {
+    menu_item_t *warning = menu_add_text(&m_memfile_delete, text_memfile_delete, line);
+    if (warning)
+      warning->plain = true;
+  }
+  add_blank_line(&m_memfile_delete);
+  menu_item_t *no = menu_add_action(&m_memfile_delete, "no, keep it", act_memfile_delete_no, 0);
+  if (no) {
+    no->hint = "L: back to the folder, nothing deleted";
+    no->log_label = "";
+  }
+  menu_item_t *yes = menu_add_action(&m_memfile_delete, "yes, delete it", act_memfile_delete_yes, 0);
+  if (yes) {
+    yes->hint = "L: delete the folder and everything in it from the SD card";
+    yes->log_label = "";
+  }
+  menu_init(&m_memfiles, "memfiles", 9 + MEMFILE_SLOTS);
+  menu_item_t *slot = menu_add_option(&m_memfiles, "slot", MEMFILE_SLOTS, memfile_slot_names, get_memfile_slot,
+                                      set_memfile_slot, 0);
+  if (slot) {
+    slot->hint = "the memfile save, load, export and import use";
+    slot->log_label = "memfile slot:";
+  }
+  menu_item_t *save = menu_add_action(&m_memfiles, "save memfile", act_save_memfile, 0);
+  if (save)
+    save->hint = "L: keep the game data, map, time, Link and the camera (until the game is closed)";
+  menu_item_t *load = menu_add_action(&m_memfiles, "load memfile", act_load_memfile, 0);
+  if (load)
+    load->hint = "L: restore the memfile's game data, map, Link and camera";
+  menu_item_t *files = menu_add_action(&m_memfiles, "import/export", act_memfile_files, 0);
+  if (files) {
+    files->icon = GFX_ICON_FOLDER;
+    files->hint = "L: export to and import from sloperinaGZ/memfiles on the SD card, in folders";
+  }
+  menu_item_t *fast = menu_add_check(&m_memfiles, "fast same-map", get_memfile_fast, set_memfile_fast, 0);
+  if (fast) {
+    fast->hint = "same map and age: reset actors in place without a loading screen";
+    fast->log_label = "memfile fast same-map:";
+  }
+  menu_item_t *session = menu_add_check(&m_memfiles, "session flags", get_memfile_session, set_memfile_session, 0);
+  if (session) {
+    session->hint = "loads also restore what the game doesn't save: npc talks, minigames, things broken in a map";
+    session->log_label = "memfile session flags:";
+  }
+  menu_item_t *actors = menu_add_check(&m_memfiles, "restore actors", get_memfile_actors, set_memfile_actors, 0);
+  if (actors) {
+    actors->hint = "loads also restore scene actors' positions, rotations, HP and dead/alive state";
+    actors->log_label = "memfile restore actors:";
+  }
+  menu_add_return(&m_memfiles);
+  for (int i = 0; i < MEMFILE_SLOTS; i++)
+    menu_add_text(&m_memfiles, text_memfile_slot, i);
+  menu_add_text(&m_memfiles, text_memfile_status, 0);
+  m_memfiles.footer = MEMFILE_SLOTS + 1;
+}
+
+/* scene > explorer (placer.c): this map's rooms, grottos and interiors */
+static void act_explorer(menu_item_t *it)
+{
+  if (placer_explore())
+    menu_close();
+}
+
 static void build_scene(void)
 {
   build_savepos();
   build_voids();
-  menu_init(&m_scene, "scene", 11);
-  menu_item_t *reload = menu_add_action(&m_scene, "reload map", act_reload_map, 0);
-  if (reload)
-    reload->hint = "L: reload this map (at the age set in the link menu)";
+  menu_init(&m_scene, "scene", 13);
   menu_item_t *end_cutscene = menu_add_action(&m_scene, "end cutscene", act_end_cutscene, 0);
   if (end_cutscene)
     end_cutscene->hint = "L: end the cutscene or event that's playing";
+  menu_item_t *tod = menu_add_submenu(&m_scene, "time of day", tod_menu_build());
+  if (tod)
+    tod->hint = "the game's clock: see it, set it, freeze it";
+  menu_add_action(&m_scene, "explorer", act_explorer, 0); /* no hint: its controls are in its own bar */
   menu_add_heading(&m_scene, "collision");
   menu_add_submenu(&m_scene, "environment", &m_collision);
   menu_add_submenu(&m_scene, "void out", &m_voids);
@@ -2419,45 +3134,153 @@ static void build_scene(void)
     hp_xray->log_label = "enemy health through walls:";
     hp_xray->indent = 2; /* under enemy health */
   }
+  menu_item_t *reload = menu_add_action(&m_scene, "reload map", act_reload_map, 0);
+  if (reload)
+    reload->hint = "L: reload this map (at the age set in the link menu)";
   menu_add_return(&m_scene);
 
-  menu_init(&m_collision, "environment", 9);
-  menu_add_heading(&m_collision, "air walls");
-  menu_item_t *show = menu_add_check(&m_collision, "show", get_air_walls_shown, set_air_walls_shown, 0);
+  /* environment: a submenu for each kind of thing it draws */
+  menu_init(&m_collision, "environment", 5);
+  menu_item_t *sub = menu_add_submenu(&m_collision, "air walls", &m_air_walls);
+  if (sub)
+    sub->hint = "the map's invisible walls, drawn as outlines";
+  sub = menu_add_submenu(&m_collision, "guards", &m_guards);
+  if (sub)
+    sub->hint = "where guards catch link, and the paths they walk";
+  sub = menu_add_submenu(&m_collision, "actors", &m_actor_ranges);
+  if (sub)
+    sub->hint = "where link can talk to or act on what's near";
+  sub = menu_add_submenu(&m_collision, "hitboxes", &m_hitboxes);
+  if (sub)
+    sub->hint = "attacks, bodies and invincibility, as the game's physics has them";
+  menu_add_return(&m_collision);
+
+  menu_init(&m_air_walls, "air walls", 8);
+  menu_item_t *show = menu_add_check(&m_air_walls, "show", get_air_walls_shown, set_air_walls_shown, 0);
   if (show) {
     show->hint = "the kinds ticked under it   red: link is inside it";
     show->log_label = "air walls:";
   }
   /* show's options, nested under it */
-  menu_item_t *push = menu_add_check(&m_collision, "that push link back", get_air_walls_push, set_air_walls_push, 0);
+  menu_item_t *push = menu_add_check(&m_air_walls, "that push link back", get_air_walls_push, set_air_walls_push, 0);
   if (push) {
     push->hint = "amber: he can't stand on them and is pushed off (forest temple ledge)";
     push->log_label = "air walls that push link back:";
     push->indent = 2;
   }
-  menu_item_t *block = menu_add_check(&m_collision, "that stop link", get_air_walls_block, set_air_walls_block, 0);
+  menu_item_t *block = menu_add_check(&m_air_walls, "that stop link", get_air_walls_block, set_air_walls_block, 0);
   if (block) {
     block->hint = "cyan: invisible walls he can't go through (rocks in the lost woods)";
     block->log_label = "air walls that stop link:";
     block->indent = 2;
   }
-  menu_item_t *all_kinds = menu_add_check(&m_collision, "other kinds", get_air_walls_all, set_air_walls_all, 0);
+  menu_item_t *all_kinds = menu_add_check(&m_air_walls, "other kinds", get_air_walls_all, set_air_walls_all, 0);
   if (all_kinds) {
     all_kinds->hint = "violet: walls for enemies, NPCs, animals, Epona, the camera, climbing";
     all_kinds->log_label = "other air walls:";
     all_kinds->indent = 2;
   }
-  menu_item_t *xray = menu_add_check(&m_collision, "through link", get_air_walls_xray, set_air_walls_xray, 0);
+  menu_item_t *xray = menu_add_check(&m_air_walls, "through link", get_air_walls_xray, set_air_walls_xray, 0);
   if (xray) {
     xray->hint = "also where link is in front of them (the game's style)";
     xray->log_label = "air walls through link:";
     xray->indent = 2;
   }
-  menu_add_return(&m_collision);
+  menu_add_return(&m_air_walls);
   /* the map's walls and link's: under the list, not part of it */
-  menu_add_text(&m_collision, text_air_wall_summary, 0);
-  menu_add_text(&m_collision, text_air_wall_link, 0);
-  m_collision.footer = 2;
+  menu_add_text(&m_air_walls, text_air_wall_summary, 0);
+  menu_add_text(&m_air_walls, text_air_wall_link, 0);
+  m_air_walls.footer = 2;
+
+  menu_init(&m_guards, "guards", 4);
+  menu_item_t *guards = menu_add_check(&m_guards, "guard vision", get_guard_vision, set_guard_vision, 0);
+  if (guards) {
+    guards->hint = "where guards catch link   green searching, blue alerted, red caught";
+    guards->log_label = "guard vision:";
+  }
+  menu_item_t *paths = menu_add_check(&m_guards, "patrol paths", get_guard_paths, set_guard_paths, 0);
+  if (paths) {
+    paths->hint = "the paths they walk; a ring where they stop and look round";
+    paths->log_label = "patrol paths:";
+    paths->indent = 2;
+  }
+  menu_add_return(&m_guards);
+  menu_add_text(&m_guards, text_guard_vision, 0); /* how many near: under the list */
+  m_guards.footer = 1;
+
+  menu_init(&m_actor_ranges, "actors", 3 + IV_PARTS);
+  menu_item_t *talk = menu_add_check(&m_actor_ranges, "interaction ranges", get_interact_ranges, set_interact_ranges, 0);
+  if (talk) {
+    talk->hint = "where link can talk to or act on what's near   cyan talk, lilac check / open...   bright: in range";
+    talk->log_label = "interaction ranges:";
+  }
+  static const char *const parts[IV_PARTS] = { "talk radius", "z-target talk", "target break line", "door open/close radius" };
+  static const char *const part_hints[IV_PARTS] = {
+    "where A works: talk, check, open... (cyan talk, lilac the rest)",
+    "the further reach while z-targeting (an outline)",
+    "dashed: where each breaks as link walks away",
+    "orange: a door stays open while anyone's here; leave it and it closes 135 frames later",
+  };
+  for (int part = 0; part < IV_PARTS; part++) {
+    menu_item_t *it = menu_add_check(&m_actor_ranges, parts[part], get_interact_part, set_interact_part, part);
+    if (it) {
+      it->hint = part_hints[part];
+      it->indent = 2;
+    }
+  }
+  menu_add_return(&m_actor_ranges);
+  menu_add_text(&m_actor_ranges, text_interact_ranges, 0);
+  m_actor_ranges.footer = 1;
+
+  menu_init(&m_hitboxes, "hitboxes", 6 + HV_PARTS);
+  menu_item_t *hits = menu_add_check(&m_hitboxes, "show", get_hitboxes, set_hitboxes, 0);
+  if (hits) {
+    hits->hint = "the kinds under it, near link and the camera (an actor's own: debug > actors, its options)";
+    hits->log_label = "hitboxes:";
+  }
+  static const char *const hit_parts[HV_PARTS] = { "attack hitboxes", "bump boxes", "invincibility", "hurtboxes",
+                                                   "collectables" };
+  static const char *const hit_hints[HV_PARTS] = {
+    "red (gz's AT): an attack, only while it can hit",
+    "white (gz's OC): the bodies link bumps into, and his own",
+    "purple: where link or a foe is hit, while they're invincible",
+    "blue (gz's AC): where link or an actor can be hit now",
+    "gold: where link picks up a rupee, heart or other drop, or catches a bug or fish",
+  };
+  static const char *const hit_labels[HV_PARTS] = { "hitboxes, attack hitboxes:", "hitboxes, bump boxes:",
+                                                     "hitboxes, invincibility:", "hitboxes, hurtboxes:",
+                                                     "hitboxes, collectables:" };
+  static const char *const hit_styles[HV_STYLES] = { "off", "outline", "fill" };
+  for (int part = 0; part < HV_PARTS; part++) {
+    menu_item_t *it = menu_add_option(&m_hitboxes, hit_parts[part], HV_STYLES, hit_styles, get_hitbox_style,
+                                      set_hitbox_style, part);
+    if (it) {
+      it->hint = hit_hints[part];
+      it->log_label = hit_labels[part];
+      it->indent = 2;
+    }
+  }
+  menu_item_t *guard = menu_add_check(&m_hitboxes, "shield guard angle", get_hitbox_guard, set_hitbox_guard, 0);
+  if (guard) {
+    guard->hint = "green, while link guards: where his shield blocks attacks from (110 degrees each way)";
+    guard->log_label = "hitboxes, shield guard angle:";
+    guard->indent = 2;
+  }
+  menu_item_t *link_only = menu_add_check(&m_hitboxes, "only link's", get_hitbox_link_only, set_hitbox_link_only, 0);
+  if (link_only) {
+    link_only->hint = "show: link's own alone (his body, his sword...)";
+    link_only->log_label = "hitboxes, only link's:";
+    link_only->indent = 2;
+  }
+  menu_item_t *hit_xray = menu_add_check(&m_hitboxes, "through walls", get_hitbox_xray, set_hitbox_xray, 0);
+  if (hit_xray) {
+    hit_xray->hint = "also behind walls and scenery (else hidden by whatever is nearer, as in gz)";
+    hit_xray->log_label = "hitboxes through walls:";
+    hit_xray->indent = 2;
+  }
+  menu_add_return(&m_hitboxes);
+  menu_add_text(&m_hitboxes, text_hitboxes, 0);
+  m_hitboxes.footer = 1;
 }
 
 /* --- settings --------------------------------------------------------------------------------- */
@@ -2695,6 +3518,16 @@ static bool get_hide_over_item_wheel(menu_item_t *it)
 static void set_hide_over_item_wheel(menu_item_t *it, bool on)
 {
   hide_over_item_wheel = on;
+}
+
+static bool get_hide_world_over_item_wheel(menu_item_t *it)
+{
+  return hide_world_over_item_wheel;
+}
+
+static void set_hide_world_over_item_wheel(menu_item_t *it, bool on)
+{
+  hide_world_over_item_wheel = on;
 }
 
 /* save management (savebackup.h): the backups after each save, archives, restoring */
@@ -3471,6 +4304,12 @@ static void build_commands(void)
 /* settings > menu settings */
 static menu_t m_menu_settings;
 
+bool tools_show_watches, tools_show_input;
+static bool get_tools_watches(menu_item_t *it) { return tools_show_watches; }
+static void set_tools_watches(menu_item_t *it, bool on) { tools_show_watches = on; }
+static bool get_tools_input(menu_item_t *it) { return tools_show_input; }
+static void set_tools_input(menu_item_t *it, bool on) { tools_show_input = on; }
+
 static bool get_switch_keyboard(menu_item_t *it)
 {
   return swkbd_enabled;
@@ -3483,7 +4322,7 @@ static void set_switch_keyboard(menu_item_t *it, bool on)
 
 static void build_menu_settings(void)
 {
-  menu_init(&m_menu_settings, "menu settings", 9);
+  menu_init(&m_menu_settings, "menu settings", 12);
   menu_item_t *language = menu_add_option(&m_menu_settings, "language", 1, lang_names(), get_lang, set_lang, 0);
   if (language)
     language->hint = "files in sd:/sloperinaGZ/lang (see lang/template.json)";
@@ -3502,6 +4341,21 @@ static void build_menu_settings(void)
                                       set_hide_over_item_wheel, 0);
   if (wheel)
     wheel->hint = "no watches, input display or log while the game's item wheel is up";
+  menu_item_t *world_wheel = menu_add_check(&m_menu_settings, "hide world overlays over item wheel",
+                                            get_hide_world_over_item_wheel, set_hide_world_over_item_wheel, 0);
+  if (world_wheel) {
+    world_wheel->hint = "air walls, void out, save positions and hook fade out while the item wheel is up (off: they "
+                        "stay as they were when it opened)";
+    world_wheel->log_label = "hide world overlays over item wheel:";
+  }
+  menu_item_t *tools_watches = menu_add_check(&m_menu_settings, "watches while exploring", get_tools_watches,
+                                              set_tools_watches, 0);
+  if (tools_watches)
+    tools_watches->hint = "keep the watches on screen in the explorer, browsing actors, placing and the free camera";
+  menu_item_t *tools_input = menu_add_check(&m_menu_settings, "input display while exploring", get_tools_input,
+                                            set_tools_input, 0);
+  if (tools_input)
+    tools_input->hint = "keep the input display on screen in the explorer, browsing actors, placing and the free camera";
   menu_item_t *keyboard = menu_add_check(&m_menu_settings, "switch keyboard", get_switch_keyboard,
                                          set_switch_keyboard, 0);
   if (keyboard) {
@@ -3517,14 +4371,29 @@ static void build_menu_settings(void)
   menu_add_return(&m_menu_settings);
 }
 
+static bool get_remote(menu_item_t *it)
+{
+  return remote_enabled;
+}
+
+static void set_remote(menu_item_t *it, bool on)
+{
+  remote_enabled = on;
+}
+
 static void build_settings(void)
 {
-  menu_init(&m_settings, "settings", 7);
+  menu_init(&m_settings, "settings", 8);
   menu_add_submenu(&m_settings, "menu settings", &m_menu_settings);
   menu_add_submenu(&m_settings, "input display", &m_input_display);
   menu_add_submenu(&m_settings, "levitate", &m_levitate);
   menu_add_submenu(&m_settings, "frame advance", &m_frame_advance);
   menu_add_submenu(&m_settings, "rebind commands", &m_commands);
+  menu_item_t *remote = menu_add_check(&m_settings, "remote control", get_remote, set_remote, 0);
+  if (remote) {
+    remote->hint = "run the scripts a tool writes to sloperinaGZ/remote/cmd.txt on the SD card (tools/remote.py)";
+    remote->log_label = "remote control:";
+  }
   menu_add_return(&m_settings);
 
   build_menu_settings();
@@ -3836,23 +4705,393 @@ static void act_dive_test(menu_item_t *it)
     menu_close(); /* it waits while the menu is open */
 }
 
+static bool get_cucco_move(menu_item_t *it) { return cuccotest_move; }
+static void set_cucco_move(menu_item_t *it, bool on) { cuccotest_move = on; }
+
+static void act_cucco_test(menu_item_t *it)
+{
+  cuccotest_toggle();
+  if (cuccotest_running())
+    menu_close(); /* it waits while the menu is open */
+}
+
 static menu_t m_log; /* (defined with the log's code below) debug > log */
+
+static bool get_freecam(menu_item_t *it) { return freecam_on; }
+static void set_freecam(menu_item_t *it, bool on) { freecam_set(on); }
+
+/* --- debug > mark coordinates ---------------------------------------------------------------------------- */
+
+/* The three ways to mark, the beam's checkbox, then a row for each marker in gz's buttons: the red cross (delete,
+ * L twice), the checkbox (shown or not), the name (rename it with the keyboard), then where it is (L: the marker's own
+ * menu, m_marker_edit: its x, y, z moved by a step, and go to) and the map it was marked in. Rebuilt whenever the list changes (markers_sync, with the watches'). */
+static menu_t m_markers;
+static uint32_t markers_built = ~0u;
+static int marker_delete_armed = -1; /* the row whose cross was pressed once */
+enum { MPART_REMOVE, MPART_SHOW, MPART_NAME, MPART_EDIT, MPARTS };
+#define MCOL_SHOW 2
+#define MCOL_NAME 5
+/* The columns after the cross: name, x, y, z, map, each as wide as its longest entry (or its heading), left-aligned
+ * so a value starts under its heading (the game's type sets each word of a grid row at its cell, narrower than the
+ * cell: right-aligning by cells left the ends ragged). The rows' cells are drawn narrower from the name on
+ * (squeeze_from), nearer the type's own width. One space between the numbers (nativeui keeps two numbers on their
+ * own cells); two after the name and before the map, where one space would set the words either side as one
+ * phrase, off the grid. */
+#define MNAME_MAX 12
+#define MGAP_NUM 1
+#define MGAP_TEXT 2
+#define MLINE_W (GFX_COLS - 2 * MENU_INDENT) /* what the list's indent leaves of the menu's line */
+
+typedef struct { int name, coord[3], map, at[5]; } marker_cols_t; /* widths; at: where name, x, y, z, map start */
+
+static void marker_columns(marker_cols_t *c)
+{
+  c->name = (int)strlen(T("name"));
+  for (int k = 0; k < 3; k++)
+    c->coord[k] = 1; /* "x" */
+  for (int i = 0; i < marker_count; i++) {
+    const char *name = marker_delete_armed == i ? T("delete?") : markers[i].name;
+    c->name = clamp_int((int)strlen(name), c->name, MNAME_MAX);
+    for (int k = 0; k < 3; k++) {
+      char v[24];
+      int n = snprintf(v, sizeof(v), "%.2f", (double)markers[i].pos[k]);
+      if (n > c->coord[k])
+        c->coord[k] = n;
+    }
+  }
+  c->at[0] = MCOL_NAME;
+  c->at[1] = c->at[0] + c->name + MGAP_TEXT;
+  c->at[2] = c->at[1] + c->coord[0] + MGAP_NUM;
+  c->at[3] = c->at[2] + c->coord[1] + MGAP_NUM;
+  c->at[4] = c->at[3] + c->coord[2] + MGAP_TEXT;
+  c->map = clamp_int(MLINE_W - c->at[4], 1, MARKER_MAP_MAX);
+}
+
+/* text written at a column of a line of spaces, cut to `width` */
+static void put_col(char *line, int line_len, int at, int width, const char *text)
+{
+  for (int i = 0; i < width && text[i] && at + i < line_len; i++)
+    line[at + i] = text[i];
+}
+
+/* a line of the list: the heading (i -1) or marker i, after the cross and its space (the row's icon) */
+static void marker_line(int i, char *buf, int len)
+{
+  marker_cols_t c;
+  marker_columns(&c);
+  char line[GFX_COLS + 1];
+  int n = c.at[4] + c.map - 2; /* the line starts after the cross's two cells */
+  if (n > GFX_COLS)
+    n = GFX_COLS;
+  memset(line, ' ', (size_t)n);
+  line[n] = 0;
+  char v[3][24];
+  const char *name, *map;
+  if (i < 0) {
+    name = T("name"), map = T("map");
+    for (int k = 0; k < 3; k++)
+      snprintf(v[k], sizeof(v[k]), "%c", "xyz"[k]);
+  } else {
+    const marker_t *m = &markers[i];
+    line[0] = m->shown ? GFX_CHECK_ON : GFX_CHECK_OFF, line[1] = GFX_WIDE_REST;
+    name = marker_delete_armed == i ? T("delete?") : m->name;
+    map = m->map[0] ? m->map : "?";
+    for (int k = 0; k < 3; k++)
+      snprintf(v[k], sizeof(v[k]), "%.2f", (double)m->pos[k]);
+  }
+  put_col(line, n, c.at[0] - 2, c.name, name);
+  for (int k = 0; k < 3; k++)
+    put_col(line, n, c.at[1 + k] - 2, c.coord[k], v[k]);
+  put_col(line, n, c.at[4] - 2, c.map, map);
+  while (n > 0 && line[n - 1] == ' ')
+    line[--n] = 0;
+  /* the heading has no cross: its two cells first, to line up */
+  snprintf(buf, len, "%s%s", i < 0 ? "  " : "", line);
+}
+
+static void act_mark(menu_item_t *it) { markers_mark((int)it->data); }
+static bool get_markers_shown(menu_item_t *it) { return markers_shown; }
+static void set_markers_shown(menu_item_t *it, bool on) { markers_shown = on; }
+static bool get_markers_beam(menu_item_t *it) { return markers_beam; }
+static void set_markers_beam(menu_item_t *it, bool on) { markers_beam = on; }
+static void act_markers_reload(menu_item_t *it) { markers_reload(); }
+static void text_no_markers(menu_item_t *it, char *buf, int len) { snprintf(buf, len, "%s", T("none yet")); }
+
+static void marker_row(menu_item_t *it, char *buf, int len)
+{
+  if ((int)it->data >= marker_count)
+    snprintf(buf, len, "-");
+  else
+    marker_line((int)it->data, buf, len);
+}
+
+/* the list's column headings, over the rows' own columns */
+static void text_marker_columns(menu_item_t *it, char *buf, int len) { marker_line(-1, buf, len); }
+
+static bool marker_cursor(menu_item_t *it, const char *line, int *start, int *len)
+{
+  marker_cols_t c;
+  marker_columns(&c);
+  switch (it->part) {
+    case MPART_REMOVE:
+      *start = 0, *len = 1;
+      return true;
+    case MPART_SHOW:
+      *start = MCOL_SHOW, *len = 2;
+      return true;
+    case MPART_EDIT: /* the three coordinates */
+      *start = c.at[1], *len = c.at[3] + c.coord[2] - c.at[1];
+      return true;
+    default: {
+      int i = (int)it->data;
+      int n = i < marker_count ? (int)strlen(markers[i].name) : 1;
+      *start = MCOL_NAME, *len = clamp_int(n, 1, c.name);
+      return true;
+    }
+  }
+}
+
+static void marker_renamed(const char *text, intptr_t index)
+{
+  if (index >= marker_count || !text[0])
+    return;
+  gfx_logf("renamed marker %s to %s", markers[index].name, text);
+  markers_rename((int)index, text);
+}
+
+/* a marker's own menu (L on its coordinates): x, y, z moved by the step as link > position moves Link (L held: ten
+ * steps; from where it is, so it isn't put on a grid), the step, and go to. Its number is the coordinate in steps;
+ * the value shown, metres. */
+static menu_t m_marker_edit;
+static int marker_editing;            /* the marker it's for */
+static int marker_step = 2;           /* step_names / step_sizes (link > position's): 1 m at first */
+static char marker_edit_title[MARKER_NAME_MAX + 1];
+
+static int get_marker_step(menu_item_t *it) { return marker_step; }
+static void set_marker_step(menu_item_t *it, int step) { marker_step = step; }
+
+static int32_t get_marker_axis(menu_item_t *it)
+{
+  if (marker_editing >= marker_count)
+    return NUM_UNKNOWN;
+  double steps = markers[marker_editing].pos[it->data] / step_sizes[marker_step];
+  if (steps > 1e9 || steps < -1e9)
+    return NUM_UNKNOWN;
+  return (int32_t)(steps < 0 ? steps - 0.5 : steps + 0.5);
+}
+
+static void set_marker_axis(menu_item_t *it, int32_t steps)
+{
+  int32_t now = get_marker_axis(it);
+  if (now == NUM_UNKNOWN)
+    return;
+  double delta = (double)(steps - now) * step_sizes[marker_step];
+  float value = (float)(markers[marker_editing].pos[it->data] + delta);
+  markers_set_axis(marker_editing, (int)it->data, value);
+  log_printf("markers: %s %c %+.2f to %.2f", markers[marker_editing].name, "xyz"[it->data], delta, (double)value);
+}
+
+static void text_marker_axis(menu_item_t *it, char *buf, int len)
+{
+  if (marker_editing < marker_count)
+    snprintf(buf, len, "%.2f", (double)markers[marker_editing].pos[it->data]);
+  else
+    snprintf(buf, len, "-");
+}
+
+static void text_marker_map(menu_item_t *it, char *buf, int len)
+{
+  const char *map = marker_editing < marker_count ? markers[marker_editing].map : "";
+  snprintf(buf, len, "%s %s", T("marked in"), map[0] ? map : "?");
+}
+
+static void act_marker_goto(menu_item_t *it)
+{
+  if (marker_editing < marker_count && markers_goto(marker_editing))
+    menu_close(); /* so the move can be watched */
+}
+
+static void build_marker_edit(void)
+{
+  menu_init(&m_marker_edit, marker_edit_title, 8);
+  m_marker_edit.parent = &m_markers; /* opened from a row's coordinates */
+  static const char *const axis_labels[3] = { "x", "y", "z" };
+  static const char *const axis_hints[3] = { "d-left/right: move the marker along x by the step (L held: ten steps)",
+                                             "d-left/right: move the marker up or down by the step (L held: ten steps)",
+                                             "d-left/right: move the marker along z by the step (L held: ten steps)" };
+  for (int axis = 0; axis < 3; axis++) {
+    menu_item_t *edit = menu_add_number(&m_marker_edit, axis_labels[axis], get_marker_axis, set_marker_axis, 0, 0,
+                                        axis);
+    if (edit) {
+      edit->num_min = INT32_MIN + 1;
+      edit->text = text_marker_axis;
+      edit->hint = axis_hints[axis];
+      edit->log_label = ""; /* set_marker_axis logs it */
+    }
+  }
+  menu_item_t *step = menu_add_option(&m_marker_edit, "step (m)", 4, step_names, get_marker_step, set_marker_step, 0);
+  if (step)
+    step->hint = "how far each press of x, y or z moves the marker";
+  menu_item_t *go = menu_add_action(&m_marker_edit, "go to", act_marker_goto, 0);
+  if (go)
+    go->hint = "L: take Link to the marker, in this map (as load position moves him)";
+  menu_add_return(&m_marker_edit);
+  menu_add_text(&m_marker_edit, text_marker_map, 0);
+  m_marker_edit.footer = 1;
+}
+
+static void marker_edit_open(int index)
+{
+  marker_editing = index;
+  snprintf(marker_edit_title, sizeof(marker_edit_title), "%s", markers[index].name);
+  m_marker_edit.selected = 0;
+  menu_goto(&m_marker_edit);
+}
+
+static void marker_press(menu_item_t *it, int part)
+{
+  int i = (int)it->data;
+  if (i >= marker_count)
+    return;
+  if (part != MPART_REMOVE)
+    marker_delete_armed = -1;
+  switch (part) {
+    case MPART_REMOVE:
+      if (marker_delete_armed != i) {
+        marker_delete_armed = i;
+        return;
+      }
+      marker_delete_armed = -1;
+      gfx_logf("deleted marker %s", markers[i].name);
+      markers_remove(i);
+      break;
+    case MPART_SHOW:
+      markers_set_shown(i, !markers[i].shown);
+      gfx_logf("marker %s %s", markers[i].name, markers[i].shown ? "shown" : "hidden");
+      break;
+    case MPART_EDIT:
+      marker_edit_open(i);
+      break;
+    default:
+      osk_open("marker name", markers[i].name, MARKER_NAME_MAX, marker_renamed, i);
+      break;
+  }
+}
+
+static const char *const marker_part_hints[MPARTS] = {
+  "L: delete the marker (L again to be sure)",
+  "L: show or hide it",
+  "L: rename it",
+  "L: edit its x, y, z, or take Link to it",
+};
+
+static void fill_markers(void)
+{
+  int selected = m_markers.n_items ? m_markers.selected : 0;
+  int part = m_markers.n_items ? m_markers.items[selected].part : 0;
+  menu_reset(&m_markers);
+  menu_add_heading(&m_markers, "mark");
+  menu_item_t *hook = menu_add_action(&m_markers, "hookshot hook", act_mark, MARK_HOOK);
+  if (hook)
+    hook->hint = "L: mark the hook out now, or where it got to on the last shot";
+  menu_item_t *cam = menu_add_action(&m_markers, "free camera", act_mark, MARK_FREECAM);
+  if (cam)
+    cam->hint = "L: mark where the free camera is (debug > free camera)";
+  menu_item_t *browser = menu_add_action(&m_markers, "actor browser", act_mark, MARK_BROWSER);
+  if (browser)
+    browser->hint = "L: mark the actor the browser's beam is on, or the spot it looks at";
+  menu_end_group(&m_markers);
+  menu_item_t *shown = menu_add_check(&m_markers, "show markers", get_markers_shown, set_markers_shown, 0);
+  if (shown) {
+    shown->hint = "draw the markers ticked below; off: none of them (each keeps its own tick)";
+    shown->log_label = "markers:";
+  }
+  menu_item_t *beam = menu_add_check(&m_markers, "show beam", get_markers_beam, set_markers_beam, 0);
+  if (beam) {
+    beam->hint = "a magenta beam up from each marker's ring, to find it from afar";
+    beam->log_label = "marker beams:";
+    beam->indent = 2; /* under show markers */
+  }
+  menu_add_heading(&m_markers, "markers");
+  if (marker_count) {
+    menu_item_t *columns = menu_add_text(&m_markers, text_marker_columns, 0);
+    if (columns) {
+      columns->grid = true;
+      columns->squeeze_from = MCOL_NAME;
+    }
+  }
+  for (int i = 0; i < marker_count; i++) {
+    menu_item_t *row = menu_add_action(&m_markers, "", 0, i);
+    if (!row)
+      continue;
+    row->text = marker_row;
+    row->grid = true;
+    row->squeeze_from = MCOL_NAME;
+    row->icon = GFX_ICON_REMOVE;
+    row->cursor = marker_cursor;
+    row->press = marker_press;
+    row->n_parts = MPARTS;
+    row->part_hints = marker_part_hints;
+  }
+  if (!marker_count)
+    menu_add_text(&m_markers, text_no_markers, 0);
+  menu_end_group(&m_markers);
+  menu_item_t *reload = menu_add_action(&m_markers, "read the markers file again", act_markers_reload, 0);
+  if (reload)
+    reload->hint = "L: sd:/sloperinaGZ/markers.txt, after editing it by hand (its lines: shown, x, y, z, map, name)";
+  menu_add_return(&m_markers);
+  m_markers.selected = selected;
+  menu_refresh(&m_markers);
+  menu_item_t *now = &m_markers.items[m_markers.selected];
+  if (now->n_parts > 1)
+    now->part = part < now->n_parts ? part : now->n_parts - 1;
+  markers_built = markers_version;
+}
+
+static void markers_sync(void)
+{
+  if (markers_built != markers_version)
+    fill_markers();
+  if (menu_current != &m_markers)
+    marker_delete_armed = -1;
+}
+
+static void build_markers(void)
+{
+  menu_init(&m_markers, "mark coordinates", MARKER_MAX + 14);
+  fill_markers();
+  build_marker_edit();
+}
 
 static void build_debug(void)
 {
   build_pause_research();
   build_flaglog();
-  menu_init(&m_debug, "debug", 7);
+  menu_init(&m_debug, "debug", 12);
+  menu_item_t *freecam = menu_add_check(&m_debug, "free camera", get_freecam, set_freecam, 0);
+  if (freecam) /* no hint: its controls are in its own bar while it's on */
+    freecam->log_label = "free camera:";
+  menu_item_t *actors = menu_add_submenu(&m_debug, "actors", actorsmenu_build());
+  if (actors)
+    actors->hint = "browse the actors loaded in the scene (go to or kill one), or spawn any actor";
+  build_markers();
+  menu_item_t *mark = menu_add_submenu(&m_debug, "mark coordinates", &m_markers);
+  if (mark)
+    mark->hint = "magenta markers at the hookshot's hook, the free camera or the actor browser, kept on the SD card";
   menu_add_submenu(&m_debug, "tests", &m_tests);
   menu_add_submenu(&m_debug, "heap", &m_heap);
   menu_add_submenu(&m_debug, "memory", &memview_menu);
   menu_add_submenu(&m_debug, "pause research", &m_pause_research);
   menu_add_submenu(&m_debug, "flag logging", &m_flaglog);
   menu_add_submenu(&m_debug, "log", &m_log);
+  menu_add_submenu(&m_debug, "story", &m_story);
+  menu_item_t *to_title = menu_add_action(&m_debug, "return to title screen", act_return_to_title, 0);
+  if (to_title) /* no hint: the menu shows all its lines without one */
+    to_title->log_label = "return to title screen";
   menu_add_return(&m_debug);
   memview_build(&m_watches);
 
-  menu_init(&m_tests, "tests", 4);
+  menu_init(&m_tests, "tests", 7);
   menu_add_heading(&m_tests, "dive tests");
   menu_item_t *dive = menu_add_action(&m_tests, "from heights", act_dive_test, DIVETEST_HEIGHTS);
   if (dive) {
@@ -3864,6 +5103,19 @@ static void build_debug(void)
   if (moving) {
     moving->hint = "as from heights, from 16 and 96 up, moving 0 to 13.6 u/s the way he faces (face open water)";
     moving->log_label = "dive test while moving";
+  }
+  menu_add_heading(&m_tests, "cucco tests");
+  menu_item_t *cucco = menu_add_action(&m_tests, "Try to Drown", act_cucco_test, 0);
+  if (cucco) {
+    cucco->hint = "Link holding a cucco: (to the well's ledge first, if ticked below) sets it down and catches it as "
+                  "it falls in, so it drowns in his hands (L again: stop)";
+    cucco->log_label = "cucco test: Try to Drown";
+  }
+  menu_item_t *ledge = menu_add_check(&m_tests, "move Link to the ledge", get_cucco_move, set_cucco_move, 0);
+  if (ledge) {
+    ledge->hint = "on: the test takes him to Kakariko's well's ledge, facing the water, first; off: it starts where "
+                  "he stands (put him at the edge facing the water)";
+    ledge->log_label = "cucco test, move Link to the ledge:";
   }
   menu_add_return(&m_tests);
 
@@ -4138,18 +5390,23 @@ static void build_about(void)
   menu_add_return(&m_about);
 }
 
+static menu_t m_saves;
+
 static void build_root(void)
 {
+  menu_init(&m_saves, "save / memfile management", 3);
+  menu_add_submenu(&m_saves, "save management", &m_save_backups);
+  menu_add_submenu(&m_saves, "memfiles", &m_memfiles);
+  menu_add_return(&m_saves);
+
   menu_init(&menu_root, "sloperinaGZ", 15);
   menu_add_submenu(&menu_root, "link", &m_link);
   menu_add_submenu(&menu_root, "warps", &m_warps);
   menu_add_submenu(&menu_root, "scene", &m_scene);
   menu_add_submenu(&menu_root, "cheats", &m_cheats);
   menu_add_submenu(&menu_root, "inventory", &m_inventory);
-  menu_add_submenu(&menu_root, "equips", &m_equips);
   menu_add_submenu(&menu_root, "watches", &m_watches);
-  menu_add_submenu(&menu_root, "save management", &m_save_backups);
-  menu_add_submenu(&menu_root, "story", &m_story);
+  menu_add_submenu(&menu_root, "save / memfile management", &m_saves);
   menu_add_submenu(&menu_root, "debug", &m_debug);
   menu_add_submenu(&menu_root, "settings", &m_settings);
   menu_add_submenu(&menu_root, "about", &m_about);
@@ -4167,6 +5424,7 @@ void menus_build(void)
   build_story();
   build_watches();
   build_scene();
+  build_memfiles();
   build_settings();
   build_save_backups();
   build_debug();
@@ -4174,4 +5432,6 @@ void menus_build(void)
   build_log();
   build_about();
   build_root();
+  int pool_size, pool = menu_pool_used(&pool_size);
+  log_printf("menus: %d of %d items reserved", pool, pool_size);
 }

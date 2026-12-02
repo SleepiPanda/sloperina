@@ -78,14 +78,21 @@ atmosphere/exefs_patches/sloperinaGZ/33FA6C2C23848282A77E8B88A0A93F4887C55920.ip
 atmosphere/exefs_patches/sloperinaGZ/E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348.ips
 ```
 
-This is Atmosphère's standard layout (exefs files through LayeredFS, IPS patches by build id). sloperinaGZ needs
-nothing else. On a console, the game needs SD card access to save sloperinaGZ's settings; without it, everything
-works but settings aren't kept.
+This is Atmosphère's standard layout (exefs files through LayeredFS, IPS patches by build id).
+
+sloperinaGZ uses the game's standard SD mount when available. With kaiHEN it can also use
+the [homebrew filesystem API](https://github.com/ouncebrew/kaihen/tree/main/hen#homebrew-interface)
+for Sloperina's settings, logs, and other files under `sd:/sloperinaGZ/`, including save archives
+and exported memfiles. On systems without SD access, the menu works with settings for the current session.
 
 ### Patching the game files instead
 
 `files/exefs` has the files for a tool that rebuilds the game's exefs. Add `subsdk9` and apply
 only the IPS32 whose filename matches the build ID of `main` (offsets include the 0x100-byte NSO header, the usual convention).
+
+For console loaders that use the `subsdk1` slot, use `files/console/exefs` or the CI artifact
+whose name ends in `-console`. Use the module name your loader expects and apply the matching
+IPS32. Install only one copy of the module.
 
 ## Updating
 

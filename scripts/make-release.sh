@@ -4,6 +4,7 @@
 #   files/subsdk9, files/<build id>.ips          the module and both game-version patches
 #   files/lang/template.json                     the translation template
 #   files/atmosphere/, files/exefs/              the same files laid out for copying by hand
+#   files/console/exefs/                        the module named subsdk1 and both patches
 #   README.md, INSTALLATION.md, USAGE.md, MANUAL.md, CONTRIBUTORS.md, THANKS.md, LICENSE (if there is one)
 set -e
 cd "$(dirname "$0")/.."
@@ -15,6 +16,7 @@ mkdir -p "$OUT/files/lang"
 cp dist/exefs/* "$OUT/files/"
 cp lang/template.json "$OUT/files/lang/"
 cp -r dist/atmosphere "$OUT/files/"
+cp -r dist/console "$OUT/files/"
 mkdir -p "$OUT/files/exefs" && cp dist/exefs/* "$OUT/files/exefs/"
 cp scripts/install.bat scripts/install.ps1 scripts/install.sh "$OUT/"
 cp README.md INSTALLATION.md CONTRIBUTORS.md THANKS.md docs/USAGE.md docs/MANUAL.md "$OUT/"

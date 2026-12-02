@@ -14,12 +14,22 @@
 #include "airwall.h"
 
 #include "data.h"
+#include "drownview.h"
+#include "guardview.h"
+#include "hitview.h"
+#include "interactview.h"
+#include "trail.h"
 #include "gamedata.h"
+#include "hsstore.h"
+#include "menus.h"
+#include "placer.h"
 #include "age.h"
 #include "link.h"
 #include "lang.h"
+#include "markers.h"
 #include "publish.h"
 #include "savepos.h"
+#include "scenedepth.h"
 #include "sys.h"
 #include "view.h"
 #include "voidmap.h"
@@ -440,7 +450,8 @@ static int n_dots[PUBLISH_BUFFERS];
 static aw_line_t lines[PUBLISH_BUFFERS][MAX_LINES];
 static int n_lines[PUBLISH_BUFFERS];
 #define AREA_MAX_FACES 160 /* the void areas' sides, after voidmap.c's faces */
-static aw_face_t faces[PUBLISH_BUFFERS][VOIDMAP_MAX_FACES + AREA_MAX_FACES];
+static aw_face_t faces[PUBLISH_BUFFERS][VOIDMAP_MAX_FACES + AREA_MAX_FACES + GUARDVIEW_MAX_FACES + INTERACTVIEW_MAX_FACES +
+                                         HITVIEW_MAX_FACES + TRAIL_MAX_FACES];
 static int n_faces[PUBLISH_BUFFERS];
 static view_cam_t cams[PUBLISH_BUFFERS]; /* the camera a frame's lines and faces go with */
 static float void_ends[VOIDMAP_MAX_LINES][2][3]; /* voidmap_lines' for this frame, before they're projected */
@@ -659,7 +670,9 @@ static void add_edge_dots(aw_dot_t *out, int *n, aw_line_t *line_out, int *n_lin
     return;
   if (line_out) {
     /* the depth is linear along the line on the picture (as 1 / distance is): the cut ends' from the ends' */
-    float da = line_depth(cam, va[2], scene), db = line_depth(cam, vb[2], scene);
+    /* (a hitbox's lines don't lie on the ground's cells: the walls' margin, so Link hides what's behind him) */
+    bool loose = scene && !(color >= AW_HIT_ATTACK && color <= AW_HIT_GUARD);
+    float da = line_depth(cam, va[2], loose), db = line_depth(cam, vb[2], loose);
     if (*n_line < MAX_LINES)
       line_out[(*n_line)++] = (aw_line_t){ x0 / REF_WIDTH, y0 / REF_HEIGHT, x1 / REF_WIDTH, y1 / REF_HEIGHT,
                                            va[2] < vb[2] ? va[2] : vb[2], da + t0 * (db - da), da + t1 * (db - da),
@@ -671,28 +684,41 @@ static void add_edge_dots(aw_dot_t *out, int *n, aw_line_t *line_out, int *n_lin
 
 /* --- hidden while the game is paused ------------------------------------------------------------- */
 
-/* True while the game shows its pause screen or an item menu, where the walls would draw over it.
+#define GD_MENU_SCREEN 0x578D41E1u /* gamedata.c's: the game's menu screen (an unnamed Enum), for the log */
+
+/* True while the game shows its pause screen or map, where the walls would draw over it (and the item wheel, with
+ * settings > menu settings > hide world overlays over item wheel).
  * Frame advance doesn't count (see debug > pause research), so the walls still show while advancing. */
 static bool game_is_paused(void)
 {
   bool is_pause;
   int32_t pause_requests;
-  bool paused = gd_game_paused(&is_pause, &pause_requests);
+  bool game_paused = gd_game_paused(&is_pause, &pause_requests);
+  bool paused = game_paused && world_overlays_hidden();
 
-  /* Log each change, with both values, so it can be checked which one the game's menus set. */
-  static bool was_paused;
-  if (paused != was_paused) {
-    if (paused)
-      log_printf("air walls: hidden, game paused (IsPause %d, GamePauseRequestCount %d)", (int)is_pause,
-                 (int)pause_requests);
+  /* Log each change, with both values and the menu screen, so it can be checked which ones the game's menus set. */
+  static bool was_game_paused;
+  if (game_paused != was_game_paused) {
+    uint32_t screen = 0;
+    bool known = gd_get_enum(GD_MENU_SCREEN, &screen);
+    if (game_paused)
+      log_printf("air walls: game paused (IsPause %d, GamePauseRequestCount %d, menu screen %s%#x): %s", (int)is_pause,
+                 (int)pause_requests, known ? "" : "unread ", (unsigned)screen, paused ? "hidden" : "still shown");
     else
-      log_printf("air walls: shown again, game unpaused");
-    was_paused = paused;
+      log_printf("air walls: game unpaused");
+    was_game_paused = game_paused;
   }
   return paused;
 }
 
 /* --- frame ---------------------------------------------------------------------------------------- */
+
+#define FADE_FRAMES 20 /* a third of a second to fade out or in (game_is_paused) */
+#define FADE_STEP (1.0f / FADE_FRAMES)
+volatile float airwall_fade = 1;
+volatile float airwall_hit_fade = 1;
+static float fade = 1, hit_fade = 1;
+static bool fade_started; /* a frame has been built since the module started */
 
 static int16_t near_order[MAX_WALLS];  /* walls within AW_RANGE of the camera, nearest first */
 static float near_distance[MAX_WALLS];
@@ -735,6 +761,7 @@ static void add_face(aw_face_t *out, int *n, int max, const float corner[3], con
   }
   face->color = color;
   face->scene = scene;
+  face->triangle = false;
 }
 
 /* Wall `index`'s sides as faces, from the points build_map_geometry made for it: a box's six, a cylinder's
@@ -770,30 +797,114 @@ void airwall_frame(bool gpu)
   frame_number++;
   if (airwalls_shown || void_areas_shown())
     check_now();
+  /* The game paused (its pause screen, map or item wheel): the frame published last stays, as it was, and the scene
+   * depth it was drawn with (the game's camera moves for the wheel and the world's depth isn't copied meanwhile).
+   * It fades out where the overlays are hidden (game_is_paused), and they fade in again after: never on and off
+   * from one frame to the next, so opening and closing the wheel quickly doesn't make them flash. */
+  bool hide = game_is_paused();
+  if (gd_game_paused(0, 0) && fade_started) {
+    fade = hide ? (fade > FADE_STEP ? fade - FADE_STEP : 0) : (fade + FADE_STEP < 1 ? fade + FADE_STEP : 1);
+    hit_fade = hit_fade > FADE_STEP ? hit_fade - FADE_STEP : 0;
+    airwall_fade = fade;
+    airwall_hit_fade = hit_fade;
+    scenedepth_keep_last = fade > 0;
+    if (fade <= 0)
+      publish_set(&published, -1);
+    return;
+  }
+  scenedepth_keep_last = false;
+  fade = fade_started ? (fade + FADE_STEP < 1 ? fade + FADE_STEP : 1) : 1;
+  hit_fade = fade_started ? (hit_fade + FADE_STEP < 1 ? hit_fade + FADE_STEP : 1) : 1;
+  fade_started = true;
+  airwall_fade = fade;
+  airwall_hit_fade = hit_fade;
   int f = publish_next(&published), n = 0, nl = 0;
   n_faces[f] = 0;
   n_near = 0;
   n_air_walls_near = 0;
   link_boxes[f].ok = false;
   bool walls = (airwalls_shown || void_areas_shown()) && current_map;
-  bool draw = (walls || savepos_shown || voidmap_shown) && !game_is_paused();
+  bool draw = walls || savepos_shown || voidmap_shown || hsstore_shown || placer_active || guardview_active() ||
+              interactview_active() || hitview_active() || drownview_active() || markers_active() ||
+              trail_active();
   view_cam_t cam;
   if (draw && view_camera(&cam)) {
-    /* the save position's markers (savepos.c) first: a few lines the walls' budget never cuts */
+    /* the actor placer's beam and ring (placer.c) first: a few lines nothing else's budget cuts */
+    static float place_ends[PLACER_MAX_LINES][2][3];
+    static uint8_t place_colours[PLACER_MAX_LINES];
+    int n_place = placer_lines(place_ends, place_colours, PLACER_MAX_LINES);
+    for (int i = 0; i < n_place; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, place_ends[i][0], place_ends[i][1], place_colours[i],
+                    false);
+    /* the save position's markers (savepos.c): a few lines the walls' budget never cuts */
     static float mark_ends[SAVEPOS_MAX_LINES][2][3];
     static uint8_t mark_colours[SAVEPOS_MAX_LINES];
     int n_marks = savepos_lines(mark_ends, mark_colours, SAVEPOS_MAX_LINES);
     for (int i = 0; i < n_marks; i++)
       add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, mark_ends[i][0], mark_ends[i][1], mark_colours[i],
                     false);
+    /* where drowned cuccos, dogs and horses come back (drownview.c): a few lines, seen through the scenery */
+    static float respawn_ends[DROWNVIEW_MAX_LINES][2][3];
+    static uint8_t respawn_colours[DROWNVIEW_MAX_LINES];
+    int n_respawn = drownview_lines(respawn_ends, respawn_colours, DROWNVIEW_MAX_LINES);
+    for (int i = 0; i < n_respawn; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, respawn_ends[i][0], respawn_ends[i][1],
+                    respawn_colours[i], false);
+    /* the marked coordinates (markers.c): seen through the scenery, as the respawn points */
+    static float marker_ends[MARKERS_MAX_LINES][2][3];
+    static uint8_t marker_colours[MARKERS_MAX_LINES];
+    int n_markers = markers_lines(marker_ends, marker_colours, MARKERS_MAX_LINES);
+    for (int i = 0; i < n_markers; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, marker_ends[i][0], marker_ends[i][1],
+                    marker_colours[i], false);
+    /* the cucco teleport trail (trail.c): seen through the scenery, as it goes into it */
+    static float trail_ends[TRAIL_MAX_LINES][2][3];
+    static uint8_t trail_colours[TRAIL_MAX_LINES];
+    int n_trail = trail_lines(trail_ends, trail_colours, TRAIL_MAX_LINES);
+    for (int i = 0; i < n_trail; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, trail_ends[i][0], trail_ends[i][1], trail_colours[i],
+                    false);
+    /* the hookshot's hook and aim (hsstore.c) */
+    static float hook_ends[HSSTORE_MAX_LINES][2][3];
+    static uint8_t hook_colours[HSSTORE_MAX_LINES];
+    int n_hook = hsstore_lines(hook_ends, hook_colours, HSSTORE_MAX_LINES);
+    for (int i = 0; i < n_hook; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, hook_ends[i][0], hook_ends[i][1], hook_colours[i],
+                    false);
     /* then where Link voids (voidmap.c), its nearest lines */
     int n_void = voidmap_lines(void_ends, void_colours, VOIDMAP_MAX_LINES);
     for (int i = 0; i < n_void; i++)
       add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, void_ends[i][0], void_ends[i][1], void_colours[i],
                     !voidmap_xray);
-    if (gpu)
+    /* the guards' sight (guardview.c), on the ground under the walls */
+    static float guard_ends[GUARDVIEW_MAX_LINES][2][3];
+    static uint8_t guard_colours[GUARDVIEW_MAX_LINES];
+    int n_guard = guardview_lines(guard_ends, guard_colours, GUARDVIEW_MAX_LINES);
+    for (int i = 0; i < n_guard; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, guard_ends[i][0], guard_ends[i][1], guard_colours[i],
+                    true);
+    /* where Link can talk to or act on the actors near him (interactview.c) */
+    static float talk_ends[INTERACTVIEW_MAX_LINES][2][3];
+    static uint8_t talk_colours[INTERACTVIEW_MAX_LINES];
+    int n_talk = interactview_lines(talk_ends, talk_colours, INTERACTVIEW_MAX_LINES);
+    for (int i = 0; i < n_talk; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, talk_ends[i][0], talk_ends[i][1], talk_colours[i], true);
+    /* the hitboxes (hitview.c): hidden by what's nearer, or through walls only by Link (as the air walls are) */
+    static float hit_ends[HITVIEW_MAX_LINES][2][3];
+    static uint8_t hit_colours[HITVIEW_MAX_LINES];
+    int n_hit = hitview_lines(hit_ends, hit_colours, HITVIEW_MAX_LINES);
+    for (int i = 0; i < n_hit; i++)
+      add_edge_dots(dots[f], &n, gpu ? lines[f] : 0, &nl, &cam, hit_ends[i][0], hit_ends[i][1], hit_colours[i],
+                    !hitview_xray);
+    if (gpu) {
       n_faces[f] = voidmap_faces(faces[f], VOIDMAP_MAX_FACES);
-    int max_faces = VOIDMAP_MAX_FACES + AREA_MAX_FACES;
+      n_faces[f] += guardview_faces(faces[f] + n_faces[f], GUARDVIEW_MAX_FACES);
+      n_faces[f] += interactview_faces(faces[f] + n_faces[f], INTERACTVIEW_MAX_FACES);
+      n_faces[f] += hitview_faces(faces[f] + n_faces[f], HITVIEW_MAX_FACES);
+      n_faces[f] += trail_faces(faces[f] + n_faces[f], TRAIL_MAX_FACES);
+    }
+    int max_faces = VOIDMAP_MAX_FACES + AREA_MAX_FACES + GUARDVIEW_MAX_FACES + INTERACTVIEW_MAX_FACES + HITVIEW_MAX_FACES +
+                    TRAIL_MAX_FACES;
     cams[f] = cam;
     /* nearest wall first, so the budget goes to what's close */
     n_near = walls ? sort_near_walls(&cam) : 0;
@@ -811,12 +922,12 @@ void airwall_frame(bool gpu)
       if (area && gpu)
         add_wall_faces(i, faces[f], &n_faces[f], max_faces, color, scene);
     }
-    if (gpu && nl)
+    if (gpu && (nl || n_faces[f])) /* (the faces not behind the scenery are behind Link) */
       find_link_box(&cam, &link_boxes[f]);
   }
   n_dots[f] = n;
   n_lines[f] = nl;
-  publish_set(&published, n || nl ? f : -1);
+  publish_set(&published, n || nl || n_faces[f] ? f : -1);
 }
 
 void airwall_take(void)

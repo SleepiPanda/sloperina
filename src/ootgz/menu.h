@@ -49,6 +49,7 @@ struct menu_item {
   bool (*on_move)(menu_item_t *it, int dir);         /* d-up/down: true if the item used it (scrolling) */
   /* gz's buttons in a row: with n_parts > 1, d-left/right picks `part` and L presses it */
   int  n_parts, part;
+  bool first_part;                                   /* moved onto: its first part (no column carried over) */
   void (*press)(menu_item_t *it, int part);
   bool press_repeat;                                 /* L held presses again (gz's scroll arrows) */
   const char *const *part_hints;                     /* the hint for each part (gz-style tooltips) */
@@ -59,6 +60,10 @@ struct menu_item {
   const char *edit_hint;
   bool edit_alone;                                   /* while editing, the menu shows only its hint */
   bool plain;                                        /* MI_TEXT drawn in the normal colour (not dim) */
+  uint8_t squeeze_from;                              /* the game's style: with grid, the line's cells from this
+                                                        one on drawn narrower (columns of the game's type, which
+                                                        is narrower than gz's cells), the same in every row that
+                                                        has it so their columns line up; 0: none */
   bool grid;                                         /* the game's style keeps its line on gz's grid, a
                                                         character a cell: its columns line up with the rows
                                                         around it, and its cursor doesn't move the text */
@@ -79,6 +84,8 @@ struct menu {
   /* a list inside this one (the watches): items [inner_first, + inner_rows) show `inner_items` things from
    * `inner_top` on; the game's style draws its scroll bar beside them. inner_rows 0: none */
   int inner_first, inner_rows, inner_items, inner_top;
+  const char *inner_widest; /* its longest line, or 0: the panel kept that wide as it scrolls (even with no rows) */
+  int inner_indent;         /* ... at its rows' indent (menu_item_t.indent) */
   int footer;       /* the last this many items (read-only lines) show under the list, a gap above them: not
                        part of it (they don't scroll, and the scroll bar is the list's), above the hint */
 };
@@ -116,5 +123,7 @@ void menu_item_line(menu_item_t *it, char *buf, int len);
 void menu_refresh(menu_t *m);
 /* empty the menu to add its items again (its reserved items stay its own) */
 void menu_reset(menu_t *m);
+/* the shared pool's items reserved so far, and its size (for the log) */
+int menu_pool_used(int *size);
 
 #endif

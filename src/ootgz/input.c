@@ -45,6 +45,7 @@ static int32_t stick_axes[4];     /* lx, ly, rx, ry */
 static int repeat_countdown;
 bool input_block_game;
 bool input_hold_game;
+bool input_freecam_game;
 uint32_t input_hide_from_game;
 
 static int controller = INPUT_PRO;
@@ -173,18 +174,25 @@ bool input_force_active;
 uint32_t input_force_buttons;
 bool input_force_sticks[2];
 int32_t input_force_stick[4];
+bool input_remote_active;
+uint32_t input_remote_buttons;
+bool input_remote_sticks[2];
+int32_t input_remote_stick[4];
+uint32_t input_title_buttons;
 
 /* Edit the states the game just read: blank them while the menu is open, otherwise add frame
  * advance's buffered input and take out the buttons the game mustn't see. */
 static void filter_game_states(void *states, int count)
 {
-  if (!input_block_game && !input_hold_game && !input_hide_from_game && !input_force_active)
+  if (!input_block_game && !input_hold_game && !input_freecam_game && !input_hide_from_game && !input_force_active &&
+      !input_remote_active && !input_title_buttons)
     return;
   for (int i = 0; i < count; i++) {
     npad_state_t *state = (npad_state_t *)((char *)states + i * NPAD_STATE_SIZE);
-    if (input_block_game || input_hold_game) {
+    if (input_block_game || input_hold_game || input_freecam_game) {
       state->buttons = 0;
       state->lx = state->ly = state->rx = state->ry = 0;
+      state->buttons = input_title_buttons;
       continue;
     }
     if (input_force_active) {
@@ -199,6 +207,18 @@ static void filter_game_states(void *states, int count)
       }
     }
     state->buttons &= ~(uint64_t)input_hide_from_game;
+    if (input_remote_active) { /* after the hiding: a script's L isn't frame advance's */
+      state->buttons |= input_remote_buttons;
+      if (input_remote_sticks[0]) {
+        state->lx = input_remote_stick[0];
+        state->ly = input_remote_stick[1];
+      }
+      if (input_remote_sticks[1]) {
+        state->rx = input_remote_stick[2];
+        state->ry = input_remote_stick[3];
+      }
+    }
+    state->buttons |= input_title_buttons;
   }
 }
 

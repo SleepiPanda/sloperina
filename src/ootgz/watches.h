@@ -8,7 +8,19 @@
 typedef enum {
   W_X, W_Y, W_Z, W_FACING, W_MOVE_ANGLE, W_SPEED, W_Y_SPEED, W_CAMERA_ANGLE, W_CAMERA_PITCH,
   W_CAMERA_DIST, W_INPUT, W_STICK, W_LAG, W_TIMER, W_FRAME, W_MAP, W_AIRWALL,
-  W_JS_HEIGHT, W_COUNT /* append only: built-in IDs are saved in settings.ini */
+  W_JS_HEIGHT, W_SAFETY, W_SAFETY_FLAGS, W_TIME_OF_DAY,
+  W_DOOR_CLOSE, /* "door closes": the door chosen in the actor browser: frames before it shuts (interactview.h) */
+  W_DROWN,      /* "drown timer": the cucco, dog or horse chosen in the actor browser: frames until it fades out */
+  W_FADE_OUT,   /* "fade timer": ... its fade out */
+  W_RESPAWN,    /* "respawn in": ... frames until it's put back (drownview.h) */
+  W_DROWN_STATE, /* "drown state": ... idle, drowning, fading out, hidden, respawned... */
+  W_RESPAWN_X, W_RESPAWN_Y, W_RESPAWN_Z, /* "respawn x/y/z": ... where it's put back (its respawn point ring's
+                                          * centre; drownview_respawn_point) */
+  W_AGE,        /* "age": Sequence_IsChildhood (agewatch.h) */
+  W_NEXT_MAP,   /* "next map": the map change reserved, its entrance and arrival event */
+  W_EXIT_AGE,   /* "exit age": the age a loading zone would pick now, and why */
+  W_CONTROL,    /* "control": Sequence_ControlInEvent, and the last value that wasn't Idle */
+  W_COUNT /* append only: built-in IDs are saved in settings.ini */
 } watch_t;
 
 extern const char *const watch_labels[W_COUNT];
@@ -28,12 +40,18 @@ typedef struct {
   uintptr_t addr;                     /* W_MEMORY */
   char label[WATCH_LABEL_MAX + 1];    /* the user's name for it (gz's keyboard), or "" */
   bool hidden;                        /* kept in the list but not shown on screen */
+  bool locked;                        /* held at locked_value each frame (session only, not saved) */
+  uint8_t locked_size;                /* bytes written each frame (1, 2, 4, or 8); 0 for special locks */
+  uint64_t locked_value;              /* little-endian bytes captured when locked (or tod seconds) */
 } watch_entry_t;
 #define WATCH_MAX 32
 extern watch_entry_t watch_list[WATCH_MAX];
 extern int watch_count;
 extern uint32_t watch_version;     /* changes whenever the list does */
 bool watch_has(watch_t w);
+/* a watch for an actor chosen in the actor browser (door closes, the drown watches): not kept in settings.ini,
+ * since that actor is gone by the next start */
+bool watch_actor_bound(int id);
 bool watch_add(watch_t w);         /* false if it's already there */
 bool watch_add_memory(uintptr_t addr, int type); /* false if that address is already watched */
 void watch_remove(int index);
@@ -45,8 +63,11 @@ void watch_entry_text(const watch_entry_t *e, char *buf, int len);
 const char *const *watch_entry_types(const watch_entry_t *e, int *n, int *current);
 void watch_entry_set_type(int index, int type);
 /* where the value is in memory, for the wrench (debug > memory): the built-in watches that read one
- * value (position, facing, y speed, camera, frame, map, JS Height) and memory watches */
+ * value (position, facing, y speed, camera, frame, map, JS Height, safety) and memory watches */
 bool watch_entry_has_address(const watch_entry_t *e);
+bool watch_entry_can_lock(const watch_entry_t *e);
+bool watch_entry_is_locked(const watch_entry_t *e);
+bool watch_toggle_lock(int index);
 /* JS Height's f32: [[link_actor() + 0x270] + 0x358] + 0x18E8 (false while a pointer is missing) */
 bool js_height_address(uintptr_t *addr);
 bool watch_entry_address(const watch_entry_t *e, uintptr_t *addr, int *mw_type);
@@ -72,10 +93,8 @@ extern int input_size;             /* 0 small, 1 medium, 2 large: 50, 75, 100% o
 extern const char *const watches_corner_names[];
 
 void watch_text(watch_t w, char *buf, int len);
-/* Optional gameplay control: off at startup, not saved. Re-resolves the current player.
- * Reset writes FLT_MAX once; lock repeats it each frame, even with the HUD hidden. */
-extern bool js_height_lock;
-bool js_height_reset(void); /* false if the current threshold is not readable/writable */
+/* Reset writes FLT_MAX once; false if the current threshold is not readable/writable. */
+bool js_height_reset(void);
 void timer_toggle(void);
 void timer_reset(void);
 void lag_reset(void);

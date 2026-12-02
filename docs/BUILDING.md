@@ -25,12 +25,25 @@ Outputs:
 | `bin/subsdk9` | the shared module (NSO), added to the game's exefs |
 | `bin/33FA6C2C23848282A77E8B88A0A93F4887C55920.ips` | 1.0.0 main patch |
 | `bin/E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348.ips` | 1.1.1 main patch |
+| `dist/console/exefs/` | the same NSO as `subsdk1`, with the two IPS patches |
 | `dist/` | install trees, see [INSTALLATION.md](../INSTALLATION.md) |
 
 The link fails if the module imports a symbol that isn't in `lib/imports.txt` (the functions main
 and sdk are known to export). A function we call but forgot to define would otherwise link as an
 import and only fail when the game loads the module. Add a symbol there only after checking that
 main or sdk exports it.
+
+### Console overlay host test
+
+`python tests/run_render_format.py` checks that the overlay accepts supported swapchain format
+changes such as RGBA8 to RGB10A2 and discards cached pixels from the previous format. It also
+checks that unsupported formats and stale frame-advance copies are rejected.
+
+### SD filesystem host tests
+
+`python tests/run_sdfs.py` checks native and debug mount priority, missing services, and file and
+directory operations through the kaiHEN fallback. Add `--libounce /path/to/libounce` to check the
+wire format against the libounce headers.
 
 ### JS Height host tests
 
@@ -40,6 +53,13 @@ It checks the pointer chain and f32 formatting, compatibility with old settings,
 one-shot reset, lock/unlock, read-only/unavailable targets, exact four-byte writes, and relocation.
 It also draws a real menu and checks that invisible panel-sizing markers do not become lock icons.
 The game and SD filesystem are mocked; this does not verify the game's setter/check ordering.
+
+### Safety watch host tests
+
+`python tests/run_safety.py --cc C:/msys64/mingw64/bin/gcc.exe` runs `safety.c` over a mocked main,
+scene and GameSafetyMgr. It checks that each of the 28 setting names hashes to its table entry, the
+flag words, finding the manager by its vtable at entry 28 and elsewhere, scene changes, and
+that missing, unmapped or implausible chains give N/A. It does not read the game.
 
 ### Levitation host tests
 
@@ -107,7 +127,7 @@ What changed from the Python version:
 | one mailbox request per frame, polled by a worker thread | direct calls; `job.c` keeps one step per frame |
 | XInput/keyboard on Windows | `nn::hid::detail::GetNpadStates` from the game's sdk |
 | Tk overlay window | `gfx.h`: log backend now, on-screen backend next |
-| equipment component / magic meter: heap scan | same idea, in-process (`mem_find_u64`), after a cheap search near Link |
+| equipment component / magic meter: heap scan | direct pointers: owner `[*[main+pouch_mgr_ptr]]` (`+0x470` component); magic `[[link+0x270]+0x358]+0x1B78` |
 
 ## Verified in Lichii (2026-11-09)
 

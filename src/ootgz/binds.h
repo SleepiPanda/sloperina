@@ -27,12 +27,24 @@ typedef enum {
   CMD_RAGDOLL,
   CMD_LEVITATE,    /* levitate on / off */
   CMD_RISE, CMD_SINK, CMD_HOVER, /* while levitating: up, down, hold the height */
+  /* the scene: unbound until given buttons in settings > rebind commands */
+  CMD_RELOAD_MAP,  /* link > reload map */
+  CMD_END_CUTSCENE, /* scene > end cutscene */
+  /* memfiles */
+  CMD_MEMFILE_SAVE, CMD_MEMFILE_LOAD, /* the selected slot */
+  CMD_MEMFILE_NEXT, CMD_MEMFILE_PREV, /* select the next / previous slot, wrapping */
   /* watches and the timer */
   CMD_WATCHES, CMD_TIMER, CMD_RESET_TIMER, CMD_RESET_LAG, CMD_RESET_JS,
+  /* debug: return to title unbound until given buttons */
+  CMD_TITLE,       /* debug > return to title screen */
+  CMD_FREECAM,     /* debug > free camera, on / off (R + rs-up) */
   CMD_COUNT
 } command_t;
 
-enum { CMD_GROUP_MENU, CMD_GROUP_FRAME_ADVANCE, CMD_GROUP_LINK, CMD_GROUP_WATCHES, CMD_GROUPS };
+enum {
+  CMD_GROUP_MENU, CMD_GROUP_FRAME_ADVANCE, CMD_GROUP_LINK, CMD_GROUP_SCENE, CMD_GROUP_MEMFILES, CMD_GROUP_WATCHES,
+  CMD_GROUP_DEBUG, CMD_GROUPS
+};
 
 typedef struct {
   const char *name;  /* as settings > rebind commands shows it */
@@ -67,6 +79,10 @@ extern bool binds_enabled; /* off while a bind is recorded: no command happens *
 /* whether a command applies now (gz's input_bind_set_disable): one that doesn't is never active, and so never
  * makes another give way (L + L3 doesn't stop L3 toggling levitate while frame advance is off) */
 void binds_set_enabled(command_t cmd, bool enabled);
+
+/* A command given without its buttons (remote.h): this frame it reads as just pressed, and for `hold_frames` more
+ * as held (levitate's up and down). Called after binds_update, before the frame's features ask. */
+void binds_fire(command_t cmd, int hold_frames);
 
 bool cmd_pressed(command_t cmd);   /* became active this frame */
 bool cmd_repeat(command_t cmd);    /* became active, or held long enough to repeat (menu navigation) */

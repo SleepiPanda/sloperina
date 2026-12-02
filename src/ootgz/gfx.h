@@ -16,6 +16,7 @@
 #define GFX_COLS 64
 #define GFX_ROWS 26
 #define GFX_VALUE_LEN 24 /* gfx_row_value's texts, with their 0 */
+#define GFX_WIDEST_LEN 64 /* gfx_inner_widest's text, with its 0 */
 #define GFX_PANELS 4
 #define GFX_PANEL_HUD 1   /* the watches */
 #define GFX_PANEL_LOG 2
@@ -45,7 +46,8 @@
 #define GFX_ICON_ADD '\x09'  /* gz's green + (list_icons.png tile 0): a custom watch */
 #define GFX_ICON_RIGHT '\x0B' /* arrow_icons.png tiles 2 and 3 (0x0A is the newline, so skipped) */
 #define GFX_ICON_LEFT '\x0C'
-#define GFX_ICON_LOCK '\x80' /* single-cell padlock; 0x7F is reserved for invisible panel sizing */
+#define GFX_ICON_LOCK '\x80' /* single-cell padlock (locked); 0x7F is reserved for invisible panel sizing */
+#define GFX_ICON_UNLOCK '\x81' /* single-cell padlock (unlocked) */
 #define GFX_ICON_FOLDER_ADD '\x10'
 #define GFX_ICON_FOLDER_REMOVE '\x11'
 #define GFX_ICON_FOLDER_UP '\x12'
@@ -58,7 +60,7 @@
 /* the game's picture of an item (the game's style only, nativeui.c): two cells, GFX_PICTURE then its
  * number (gameimage.h's GAMEPIC_*) as GFX_PICTURE_ID(n) */
 #define GFX_PICTURE '\x0E'
-/* only ever read as the character after GFX_PICTURE, so its range can overlap others (0x80 is GFX_ICON_LOCK) */
+/* only ever read as the character after GFX_PICTURE, so its range can overlap others (0x80/0x81 are lock icons) */
 #define GFX_PICTURE_BASE 0x81
 #define GFX_PICTURE_MAX (0x100 - GFX_PICTURE_BASE) /* pictures numbered under this */
 #define GFX_PICTURE_ID(n) ((char)(GFX_PICTURE_BASE + (n)))
@@ -162,32 +164,54 @@ typedef struct {
   uint8_t  attach;                    /* input display: GFX_ATTACH_*, joined to the watches box */
   uint8_t  scale_pct;                 /* drawn at this % of the menu's size (0: the same) */
   uint8_t  kind[GFX_ROWS];            /* the menu: what each row is (gfx_row_kind_t, GFX_ROW_OPENS) */
+  uint8_t  squeeze_from[GFX_ROWS];    /* the game's style: a grid row's cells narrower from this one on (0: none) */
   char     hint[GFX_HINT_LEN];        /* the menu: its hint as one text, which the game's style wraps itself */
   uint8_t  scroll_row, scroll_rows;   /* the menu: the rows its list is in (0 rows: no list) ... */
   uint16_t scroll_items, scroll_top;  /* ... how many items scroll there, and the first one shown */
   uint8_t  inner_row, inner_rows;     /* a list inside the menu's (the watches) with its own bar: its rows ... */
   uint16_t inner_items, inner_top;    /* ... and what scrolls in them, as scroll_* */
+  /* the longest line that list can show and its indent (menu_item_t.indent): the game's style keeps the panel
+   * that wide, so it doesn't change size as the list scrolls ("": none) */
+  char     inner_widest[GFX_WIDEST_LEN];
+  uint8_t  inner_indent;
   /* the menu: a row's value as it is now and the widest it can be (a number's maximum, an option's longest
    * choice), so the value column keeps room for that and doesn't move as the value changes ("": none) */
   char     value_shown[GFX_ROWS][GFX_VALUE_LEN], value_widest[GFX_ROWS][GFX_VALUE_LEN];
 } gfx_panel_t;
 
-typedef struct { gfx_panel_t panel[GFX_PANELS]; } gfx_screen_t;
+typedef struct {
+  gfx_panel_t panel[GFX_PANELS];
+  char guide[GFX_HINT_LEN]; /* gfx_guide's controls, this frame ("": none) */
+} gfx_screen_t;
 
 /* game thread: the menu (panel 0) */
 void gfx_begin(void);
 void gfx_text(int col, int row, gfx_style_t style, const char *s);
+/* a heading and x, y, z under it (two decimals), from row on at col, as the menus draw a heading and its lines;
+ * returns the row after them (gfx_begin ... gfx_end) */
+int gfx_position(int col, int row, const char *heading, const float pos[3]);
 void gfx_row(int row, int kind); /* what the row is (gfx_row_kind_t, | GFX_ROW_OPENS) */
 void gfx_row_value(int row, const char *shown, const char *widest); /* gfx_panel_t.value_shown, value_widest */
+void gfx_row_squeeze(int row, int col); /* gfx_panel_t.squeeze_from: columns of text set closer (menu_item_t's) */
 void gfx_hint(const char *s);    /* the hint shown in the hint's rows, unwrapped */
 /* the list: `items` items in the rows from `row` on, `rows` of them shown from item `top` (all of them: it fits) */
 void gfx_scroll(int row, int rows, int items, int top);
 /* a list inside it (the watches): the same, its bar beside its rows, a level in */
 void gfx_inner_scroll(int row, int rows, int items, int top);
+/* that list's longest line and its rows' indent (gfx_panel_t.inner_widest) */
+void gfx_inner_widest(const char *s, int indent);
 void gfx_end(void);
 void gfx_clear(void);            /* menu closed */
 /* gz_log: a line in the log at the bottom right, shown a second and then faded out */
 void gfx_notice(const char *s);
+/* game thread: the controls of something in use, in a band across the bottom centre of the picture: a line (or a few,
+ * "\n" between them) of "<button> what" pairs (hint words: button names become the game's glyphs; two spaces between pairs), drawn this
+ * frame only; it fades in when it's first given and out after the last. The game's style draws it (nativeui.c);
+ * gz's doesn't. */
+void gfx_guide(const char *s);
+/* game thread, before gfx_frame: the watches (panel 1) and the input display (panel 3) left out of this frame, each on
+ * its own (the explorer and the other camera tools, unless settings keep them) */
+extern bool gfx_hide_watches, gfx_hide_input;
 /* gz's start-up splash, in the log's place (bottom right) for `frames` frames, then faded out: lines
  * (NULL: a blank one), each in its style, indented by its count of columns */
 void gfx_splash(const char *const *lines, const uint8_t *styles, const uint8_t *indents, int n, int frames);

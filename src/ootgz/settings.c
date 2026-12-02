@@ -7,8 +7,17 @@
  *   opacity=0..100             arrival_cutscenes=0|1      levitate=0|1      levitate_speed=<units/s>
  *   menu_style=0 (the game's type; gz's pixel font, 1, is no longer offered: a 1 is read as 0)
  *   flag_log=0|1, flag_log_player_status=0|1, flag_log_story=0|1 (the flag log's three files, flaglog.h)
+ *   hookshot_hook_shown=0|1 (draw the hookshot's hook and aim, hsstore.h)
+ *   remote_control=0|1 (run the scripts written to remote/cmd.txt, remote.h)
  *   hide_in_game_menus=0|1 (no watches, input display or log while the game's pause screen or map is open)
  *   hide_over_item_wheel=0|1 (the same while its item wheel is up)
+ *   hide_world_over_item_wheel=0|1 (the world overlays fade out while the item wheel is up; on by default)
+ *   explorer_take_link=0|1 (explorer: going to a dungeon room takes Link into it, which wakes it; on by default)
+ *   watches_while_exploring=0|1, input_display_while_exploring=0|1 (kept on screen in the explorer, browsing actors,
+ *   placing and the free camera; off by default)
+ *   watches_in_free_camera=0|1 (watches > show in free camera: kept on screen in the free camera alone; off by default)
+ *   markers_shown=0|1 (debug > mark coordinates > show markers: any drawn at all; on by default)
+ *   marker_beams=0|1 (debug > mark coordinates > show beam; on by default; the markers are in markers.txt, markers.h)
  *   save_backups=0|1 (copy the game's save folder to the SD card after every save, savebackup.h)
  *   save_backup_location=0|1 (the save's location after the date in their folder names)
  *   save_backup_kinds=0|1|2 (autosaves, hard saves, both)
@@ -36,10 +45,17 @@
 #include "warp.h"
 #include "watches.h"
 #include "levitate.h"
+#include "placer.h"
 #include "airwall.h"
 #include "savepos.h"
 #include "voidmap.h"
+#include "guardview.h"
+#include "hitview.h"
+#include "interactview.h"
+#include "hsstore.h"
+#include "markers.h"
 #include "flaglog.h"
+#include "remote.h"
 #include "savebackup.h"
 #include "binds.h"
 #include "swkbd.h"
@@ -49,7 +65,6 @@
 #include "menus.h"
 
 
-#define MOUNT SD_MOUNT
 #define DIR SD_DIR
 #define SETTINGS_FILE DIR "/settings.ini"
 #define LOG_FILE DIR "/log.txt" /* everything the module logs, from this start of the game */
@@ -59,8 +74,9 @@
 #define SETTINGS_TEXT_MAX 4096 /* the settings file's size limit, both ways */
 #define LOG_CHUNK 8192         /* the most log text written at once */
 /* Raised when an update changes what an existing file should mean; settings_load updates older files:
- *   1: frame advance is off by default: off once in files from before (they all saved it on) */
-#define SETTINGS_VERSION 1
+ *   1: frame advance is off by default: off once in files from before (they all saved it on)
+ *   2: the free camera has a bind by default (R + rs-up): given it once in files from before that left it unbound */
+#define SETTINGS_VERSION 2
 
 /* the ranges a loaded value must be in to be used (otherwise the current setting stays) */
 #define WATCH_TYPE_MAX     15   /* a watch's display type; out of range: 0 */
@@ -125,13 +141,21 @@ typedef struct {
   int32_t voidmap_ground;
   int32_t voidmap_deadly;
   int32_t voidmap_ring;
+  int32_t voidmap_shift;
   int32_t voidmap_xray;
   int32_t voidmap_areas;
+  int32_t voidmap_bounds;
   int32_t enemy_hp;
   int32_t enemy_hp_xray;
   int32_t menu_style;
   int32_t hide_in_game_menus;
   int32_t hide_over_item_wheel;
+  int32_t hide_world_over_item_wheel;
+  int32_t explorer_take_link;
+  int32_t tools_watches, tools_input;
+  int32_t freecam_watches;
+  int32_t marker_beams;
+  int32_t markers_shown;
   int32_t save_backups;
   int32_t save_backup_location;
   int32_t save_backup_kinds;
@@ -139,6 +163,18 @@ typedef struct {
   int32_t flag_log;
   int32_t flag_log_status;
   int32_t flag_log_story;
+  int32_t hook_shown;
+  int32_t guard_vision;
+  int32_t guard_paths;
+  int32_t interact_ranges;
+  int32_t interact_parts; /* bits: interactview_parts */
+  int32_t hitboxes;
+  int32_t hitbox_styles; /* two bits a part: hitview_style (the first four; collectables below) */
+  int32_t hitbox_collectables;
+  int32_t hitboxes_link_only;
+  int32_t hitboxes_xray;
+  int32_t hitboxes_guard;
+  int32_t remote_control;
   uint32_t binds[CMD_COUNT]; /* binds.h */
   char archive_folder[SAVE_FOLDER_LEN]; /* where archive now puts them (savebackup.h) */
 } snapshot_t;
@@ -166,8 +202,8 @@ static snapshot_t take_snapshot(void)
   for (int c = 0; c < CHEAT_COUNT; c++)
     s.cheats |= (uint32_t)cheats[c] << c;
   for (int i = 0; i < watch_count && s.n_watches < W_COUNT; i++) {
-    if (watch_list[i].id >= W_COUNT) /* memory watches aren't kept */
-      continue;
+    if (watch_list[i].id >= W_COUNT || watch_actor_bound(watch_list[i].id)) /* memory watches aren't kept, nor */
+      continue;                                                              /* an actor's (gone by the next start) */
     s.watches[s.n_watches++] = (uint8_t)watch_list[i].id;
     memcpy(s.watch_labels[watch_list[i].id], watch_list[i].label, sizeof(s.watch_labels[0]));
     s.watch_hidden[watch_list[i].id] = watch_list[i].hidden;
@@ -184,6 +220,7 @@ static snapshot_t take_snapshot(void)
   s.frame_advance = frame_advance;
   s.frame_advance_in_pause = frame_advance_in_pause;
   s.pause_display = pause_display;
+  s.remote_control = remote_enabled;
   memcpy(s.binds, binds, sizeof(s.binds));
   snprintf(s.archive_folder, sizeof(s.archive_folder), "%s", savebackup_archive_folder());
   snprintf(s.lang, sizeof(s.lang), "%s", lang_code());
@@ -213,13 +250,22 @@ static snapshot_t take_snapshot(void)
   s.voidmap_ground = voidmap_ground;
   s.voidmap_deadly = voidmap_deadly;
   s.voidmap_ring = voidmap_ring;
+  s.voidmap_shift = voidmap_shift;
   s.voidmap_xray = voidmap_xray;
   s.voidmap_areas = voidmap_areas;
+  s.voidmap_bounds = voidmap_bounds;
   s.enemy_hp = enemy_hp_shown;
   s.enemy_hp_xray = enemy_hp_xray;
   s.menu_style = gfx_style;
   s.hide_in_game_menus = hide_in_game_menus;
   s.hide_over_item_wheel = hide_over_item_wheel;
+  s.hide_world_over_item_wheel = hide_world_over_item_wheel;
+  s.explorer_take_link = placer_take_link;
+  s.tools_watches = tools_show_watches;
+  s.freecam_watches = freecam_show_watches;
+  s.marker_beams = markers_beam;
+  s.markers_shown = markers_shown;
+  s.tools_input = tools_show_input;
   s.save_backups = save_backup_enabled;
   s.save_backup_location = save_backup_location;
   s.save_backup_kinds = save_backup_kinds;
@@ -227,6 +273,21 @@ static snapshot_t take_snapshot(void)
   s.flag_log = flaglog_enabled;
   s.flag_log_status = flaglog_status_enabled;
   s.flag_log_story = flaglog_story_enabled;
+  s.hook_shown = hsstore_shown;
+  s.guard_vision = guardview_shown;
+  s.guard_paths = guardview_paths;
+  s.interact_ranges = interactview_shown;
+  s.interact_parts = 0;
+  for (int part = 0; part < IV_PARTS; part++)
+    s.interact_parts |= interactview_parts[part] << part;
+  s.hitboxes = hitview_shown;
+  s.hitbox_styles = 0;
+  for (int part = 0; part < HV_PICKUP; part++)
+    s.hitbox_styles |= (hitview_style[part] & 3) << (2 * part);
+  s.hitbox_collectables = hitview_style[HV_PICKUP];
+  s.hitboxes_link_only = hitview_link_only;
+  s.hitboxes_xray = hitview_xray;
+  s.hitboxes_guard = hitview_guard;
   return s;
 }
 
@@ -242,9 +303,11 @@ static void apply_snapshot(const snapshot_t *s)
     n_watches = 0;
   else if (n_watches > W_COUNT)
     n_watches = W_COUNT;
+  int n_list = 0;
   for (int i = 0; i < n_watches; i++)
-    list[i] = (watch_t)s->watches[i];
-  watch_set_list(list, n_watches);
+    if (!watch_actor_bound(s->watches[i])) /* (kept by files from before they weren't) */
+      list[n_list++] = (watch_t)s->watches[i];
+  watch_set_list(list, n_list);
   for (int i = 0; i < watch_count; i++) {
     if (watch_list[i].id >= W_COUNT)
       continue;
@@ -267,6 +330,7 @@ static void apply_snapshot(const snapshot_t *s)
   frame_advance = s->frame_advance != 0;
   frame_advance_in_pause = s->frame_advance_in_pause != 0;
   pause_display = s->pause_display != 0;
+  remote_enabled = s->remote_control != 0;
   savebackup_set_archive_folder(s->archive_folder);
   for (int c = 0; c < CMD_COUNT; c++) /* a needed one left unbound (by hand): its default */
     binds[c] = command_info[c].required && !bind_length(s->binds[c]) ? bind_default((command_t)c) : s->binds[c];
@@ -297,6 +361,13 @@ static void apply_snapshot(const snapshot_t *s)
     gfx_style = s->menu_style;
   hide_in_game_menus = s->hide_in_game_menus != 0;
   hide_over_item_wheel = s->hide_over_item_wheel != 0;
+  hide_world_over_item_wheel = s->hide_world_over_item_wheel != 0;
+  placer_take_link = s->explorer_take_link != 0;
+  tools_show_watches = s->tools_watches != 0;
+  freecam_show_watches = s->freecam_watches != 0;
+  markers_beam = s->marker_beams != 0;
+  markers_shown = s->markers_shown != 0;
+  tools_show_input = s->tools_input != 0;
   save_backup_enabled = s->save_backups != 0;
   save_backup_location = s->save_backup_location != 0;
   if (s->save_backup_kinds >= SAVE_BACKUP_AUTO && s->save_backup_kinds <= SAVE_BACKUP_BOTH)
@@ -320,13 +391,31 @@ static void apply_snapshot(const snapshot_t *s)
   voidmap_ground = s->voidmap_ground != 0;
   voidmap_deadly = s->voidmap_deadly != 0;
   voidmap_ring = s->voidmap_ring != 0;
+  voidmap_shift = s->voidmap_shift != 0;
   voidmap_xray = s->voidmap_xray != 0;
   voidmap_areas = s->voidmap_areas != 0;
+  voidmap_bounds = s->voidmap_bounds != 0;
   enemy_hp_shown = s->enemy_hp != 0;
   enemy_hp_xray = s->enemy_hp_xray != 0;
   flaglog_enabled = s->flag_log != 0;
   flaglog_status_enabled = s->flag_log_status != 0;
   flaglog_story_enabled = s->flag_log_story != 0;
+  hsstore_shown = s->hook_shown != 0;
+  guardview_shown = s->guard_vision != 0;
+  guardview_paths = s->guard_paths != 0;
+  interactview_shown = s->interact_ranges != 0;
+  for (int part = 0; part < IV_PARTS; part++)
+    interactview_parts[part] = s->interact_parts >> part & 1;
+  hitview_shown = s->hitboxes != 0;
+  hitview_style[HV_PICKUP] = s->hitbox_collectables >= 0 && s->hitbox_collectables < HV_STYLES ?
+                             s->hitbox_collectables : HV_FILL;
+  for (int part = 0; part < HV_PICKUP; part++) {
+    int style = s->hitbox_styles >> (2 * part) & 3;
+    hitview_style[part] = style < HV_STYLES ? style : HV_FILL;
+  }
+  hitview_link_only = s->hitboxes_link_only != 0;
+  hitview_xray = s->hitboxes_xray != 0;
+  hitview_guard = s->hitboxes_guard != 0;
 }
 
 /* --- reading the file ------------------------------------------------------------------------- */
@@ -414,13 +503,22 @@ static const struct { const char *key; size_t field_offset; } int_keys[] = {
   INT_KEY("voids_ground", voidmap_ground),
   INT_KEY("voids_deadly", voidmap_deadly),
   INT_KEY("voids_ring", voidmap_ring),
+  INT_KEY("voids_shift", voidmap_shift),
   INT_KEY("voids_xray", voidmap_xray),
   INT_KEY("voids_areas", voidmap_areas),
+  INT_KEY("voids_bounds", voidmap_bounds),
   INT_KEY("enemy_health", enemy_hp),
   INT_KEY("enemy_health_xray", enemy_hp_xray),
   INT_KEY("menu_style", menu_style),
   INT_KEY("hide_in_game_menus", hide_in_game_menus),
   INT_KEY("hide_over_item_wheel", hide_over_item_wheel),
+  INT_KEY("hide_world_over_item_wheel", hide_world_over_item_wheel),
+  INT_KEY("explorer_take_link", explorer_take_link),
+  INT_KEY("watches_while_exploring", tools_watches),
+  INT_KEY("input_display_while_exploring", tools_input),
+  INT_KEY("watches_in_free_camera", freecam_watches),
+  INT_KEY("marker_beams", marker_beams),
+  INT_KEY("markers_shown", markers_shown),
   INT_KEY("save_backups", save_backups),
   INT_KEY("save_backup_location", save_backup_location),
   INT_KEY("save_backup_kinds", save_backup_kinds),
@@ -428,15 +526,29 @@ static const struct { const char *key; size_t field_offset; } int_keys[] = {
   INT_KEY("flag_log", flag_log),
   INT_KEY("flag_log_player_status", flag_log_status),
   INT_KEY("flag_log_story", flag_log_story),
+  INT_KEY("hookshot_hook_shown", hook_shown),
+  INT_KEY("guard_vision", guard_vision),
+  INT_KEY("guard_patrol_paths", guard_paths),
+  INT_KEY("interaction_ranges", interact_ranges),
+  INT_KEY("interaction_range_parts", interact_parts),
+  INT_KEY("hitboxes", hitboxes),
+  INT_KEY("hitbox_styles", hitbox_styles),
+  INT_KEY("hitbox_collectables", hitbox_collectables),
+  INT_KEY("hitboxes_link_only", hitboxes_link_only),
+  INT_KEY("hitboxes_through_walls", hitboxes_xray),
+  INT_KEY("hitboxes_shield_guard", hitboxes_guard),
+  INT_KEY("remote_control", remote_control),
 };
 #define N_INT_KEYS (sizeof(int_keys) / sizeof(*int_keys))
 
-/* "watches=<bits>": the old format, before watch_list: a bit per watch_t, in watch_t order. */
+/* "watches=<bits>": the old format, before watch_list: a bit per watch_t, in watch_t order. It has 32 bits, so
+ * only the first 32 watches (shifting by 32 or more is undefined). */
+#define WATCH_BITS 32
 static void parse_watch_bits(const char *value, snapshot_t *s)
 {
   uint32_t bits = (uint32_t)parse_int(value);
   s->n_watches = 0;
-  for (int w = 0; w < W_COUNT; w++)
+  for (int w = 0; w < W_COUNT && w < WATCH_BITS; w++)
     if (bits >> w & 1)
       s->watches[s->n_watches++] = (uint8_t)w;
 }
@@ -560,7 +672,7 @@ bool settings_sd(void)
 
 void settings_load(void)
 {
-  if (fs_mount_sd(MOUNT) != 0 && fs_mount_sd_debug(MOUNT) != 0) {
+  if (!sdfs_mount()) {
     log_printf("settings: no SD card access; settings won't be kept");
     gfx_notice("sloperinaGZ: no SD card access, settings won't be kept");
     return;
@@ -597,6 +709,8 @@ void settings_load(void)
   bool updated = got && s.settings_version < SETTINGS_VERSION;
   if (got && s.settings_version < 1)
     s.frame_advance = 0;
+  if (got && s.settings_version < 2 && s.binds[CMD_FREECAM] == BIND_NONE)
+    s.binds[CMD_FREECAM] = bind_default(CMD_FREECAM);
   /* frame advance on R, from before the binds: its binds, R and R + L3 (saved in the new form below) */
   bool fa_on_r = !advance_bind_read && s.frame_advance_button == 1;
   if (fa_on_r) {
@@ -655,23 +769,30 @@ static void save_settings_file(const snapshot_t *s)
                   "input_display=%d\ninput_display_background=%d\ninput_display_parts=%d\n"
                   "input_display_style=%d\ninput_display_size=%d\ninput_display_position=%d\n"
                   "input_display_x=%d\ninput_display_y=%d\nmenu_style=%d\nhide_in_game_menus=%d\nhide_over_item_wheel=%d\nsave_backups=%d\nsave_backup_location=%d\nsave_backup_kinds=%d\nflag_log=%d\n"
-                  "flag_log_player_status=%d\nflag_log_story=%d\n",
+                  "flag_log_player_status=%d\nflag_log_story=%d\nhookshot_hook_shown=%d\n",
                   s->lang, (int)s->frame_advance, (int)s->frame_advance_in_pause, (int)s->pause_display,
                   (int)s->menu_scale, (int)s->input_display, (int)s->input_display_bg, (int)s->input_parts,
                   (int)s->input_style, (int)s->input_size, (int)s->input_position, (int)s->input_x,
                   (int)s->input_y, (int)s->menu_style, (int)s->hide_in_game_menus, (int)s->hide_over_item_wheel,
                   (int)s->save_backups, (int)s->save_backup_location,
                   (int)s->save_backup_kinds, (int)s->flag_log,
-                  (int)s->flag_log_status, (int)s->flag_log_story);
+                  (int)s->flag_log_status, (int)s->flag_log_story, (int)s->hook_shown);
   if (n < (int)sizeof(buf))
     n += snprintf(buf + n, sizeof(buf) - n,
-                  "voids_shown=%d\nvoids_ground=%d\nvoids_deadly=%d\nvoids_ring=%d\n"
-                  "voids_xray=%d\nvoids_areas=%d\ninput_display_attach=%d\narchive_folder=%s\nsystem_keyboard=%d\n",
+                  "voids_shown=%d\nvoids_ground=%d\nvoids_deadly=%d\nvoids_ring=%d\nvoids_shift=%d\n"
+                  "voids_xray=%d\nvoids_areas=%d\nvoids_bounds=%d\ninput_display_attach=%d\narchive_folder=%s\n"
+                  "system_keyboard=%d\n",
                   (int)s->voidmap_shown, (int)s->voidmap_ground, (int)s->voidmap_deadly, (int)s->voidmap_ring,
-                  (int)s->voidmap_xray, (int)s->voidmap_areas, (int)s->input_attach, s->archive_folder,
-                  (int)s->system_keyboard);
+                  (int)s->voidmap_shift, (int)s->voidmap_xray, (int)s->voidmap_areas, (int)s->voidmap_bounds,
+                  (int)s->input_attach, s->archive_folder, (int)s->system_keyboard);
   if (n < (int)sizeof(buf))
-    n += snprintf(buf + n, sizeof(buf) - n, "save_backup_hard_numbered=%d\n", (int)s->save_backup_numbered);
+    n += snprintf(buf + n, sizeof(buf) - n,
+                  "save_backup_hard_numbered=%d\nremote_control=%d\nhide_world_over_item_wheel=%d\nexplorer_take_link=%d\n"
+                  "watches_while_exploring=%d\ninput_display_while_exploring=%d\nwatches_in_free_camera=%d\n"
+                  "marker_beams=%d\nmarkers_shown=%d\n",
+                  (int)s->save_backup_numbered, (int)s->remote_control, (int)s->hide_world_over_item_wheel,
+                  (int)s->explorer_take_link, (int)s->tools_watches, (int)s->tools_input, (int)s->freecam_watches,
+                  (int)s->marker_beams, (int)s->markers_shown);
   for (int c = 0; c < CMD_COUNT && n < (int)sizeof(buf); c++) {
     char name[48];
     bind_name(s->binds[c], name, sizeof(name));

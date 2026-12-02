@@ -1,7 +1,8 @@
-/* The SD card through the game's own nn::fs (exported by sdk), as settings.c and lang.c use it. */
+/* File access through the SDK, with a private SD fallback using kaiHEN's homebrew API. */
 #ifndef SDFS_H
 #define SDFS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,21 +11,31 @@ typedef struct { void *handle; } fs_file_t;
 typedef struct { int32_t flags; } fs_write_option_t;
 enum { FS_READ = 1, FS_WRITE = 2, FS_ALLOW_APPEND = 4, FS_WRITE_FLUSH = 1 };
 
-nn_result_t fs_mount_sd(const char *name) __asm__("_ZN2nn2fs11MountSdCardEPKc");
-nn_result_t fs_mount_sd_debug(const char *name) __asm__("_ZN2nn2fs19MountSdCardForDebugEPKc");
-nn_result_t fs_create_dir(const char *path) __asm__("_ZN2nn2fs15CreateDirectoryEPKc");
-nn_result_t fs_create_file(const char *path, int64_t size) __asm__("_ZN2nn2fs10CreateFileEPKcl");
-nn_result_t fs_delete_file(const char *path) __asm__("_ZN2nn2fs10DeleteFileEPKc");
-nn_result_t fs_open(fs_file_t *out, const char *path, int mode) __asm__("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci");
-nn_result_t fs_size(int64_t *out, fs_file_t f) __asm__("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE");
-nn_result_t fs_read(size_t *read, fs_file_t f, int64_t offset, void *buf, size_t size)
-  __asm__("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm");
-nn_result_t fs_write(fs_file_t f, int64_t offset, const void *buf, size_t size, const fs_write_option_t *opt)
-  __asm__("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE");
-void fs_close(fs_file_t f) __asm__("_ZN2nn2fs9CloseFileENS0_10FileHandleE");
+bool sdfs_mount(void);
+nn_result_t fs_create_dir(const char *path);
+nn_result_t fs_create_file(const char *path, int64_t size);
+nn_result_t fs_delete_file(const char *path);
+nn_result_t fs_open(fs_file_t *out, const char *path, int mode);
+nn_result_t fs_size(int64_t *out, fs_file_t f);
+nn_result_t fs_read(size_t *read, fs_file_t f, int64_t offset, void *buf, size_t size);
+nn_result_t fs_write(fs_file_t f, int64_t offset, const void *buf, size_t size, const fs_write_option_t *opt);
+void fs_close(fs_file_t f);
 
 #define SD_MOUNT "ootgz"
 #define SD_DIR SD_MOUNT ":/sloperinaGZ"
 #define SD_OLD_DIR SD_MOUNT ":/ootgz" /* before the rename: read if the new folder has nothing yet */
 
+/* Directory ABI shared with nn::fs and the FS service. */
+typedef struct { void *handle; } fs_dir_t;
+typedef struct {
+  char name[769]; uint8_t pad0[3]; int8_t type; uint8_t pad1[3]; int64_t size;
+} fs_dir_entry_t;
+enum { FS_ENTRY_DIRECTORY = 0, FS_ENTRY_FILE = 1, FS_OPEN_DIR_ALL = 3 };
+uintptr_t sdfs_sdk_module(void);
+bool sdfs_directory_init(void);
+bool sdfs_can_delete_tree(void);
+nn_result_t fs_open_dir(fs_dir_t *out, const char *path, int mode);
+nn_result_t fs_read_dir(int64_t *count, fs_dir_entry_t *entries, fs_dir_t dir, int64_t max);
+void fs_close_dir(fs_dir_t dir);
+nn_result_t fs_delete_tree(const char *path);
 #endif

@@ -23,7 +23,8 @@ SRC = ROOT / "src" / "ootgz"
 OUT = ROOT / "lang" / "template.json"
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')  # a C string literal, with escapes
-SKIP_FILES = {"font.c", "lang.c", "flagnames.c"}  # flagnames.c: the game's field names
+SKIP_FILES = {"font.c", "lang.c", "flagnames.c", "remote.c"}  # flagnames.c: the game's field names; remote.c:
+# what a script is told (out.txt), the same in every language
 SPEC = re.compile(r"%[-+ #0]*[0-9*]*(?:\.[0-9*]+)?(?:hh|h|ll|l|z)?[a-zA-Z%]")  # a printf conversion
 SKIP_LINE_STARTS = ("#include", "#pragma", "_Static_assert", "log_printf", "__asm__")  # not translated
 NOT_TEXT = "/* not menu text */"
@@ -35,6 +36,8 @@ def is_text(text):
         return False
     if "_" in text or "\\x" in text:  # an identifier, or raw bytes
         return False
+    if re.fullmatch(r"[a-z]+(?:/[a-z]+)+", text):  # words joined by '/' ("import/export"), not a path
+        return True
     if " " not in text and ("/" in text or text.startswith("%")):  # a path, or a bare format
         return False
     if re.fullmatch(r"[A-Za-z0-9]+", text) and re.search(r"[A-Z]", text) and re.search(r"[a-z]", text):

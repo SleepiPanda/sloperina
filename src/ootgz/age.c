@@ -7,20 +7,37 @@
  * New age: Sequence_IsChildhood, the map's other-age version (X_Child <-> X_Adult; maps without one,
  * like the dungeons, are shared), and the sword and shield swapped with PlayerStatus.AnotherEraEquip*,
  * which hold the other age's (the Temple of Time does the same). Adult-only tunics and boots are taken
- * off for a child. Nothing is applied to Link until the map loads. */
+ * off for a child. Nothing is applied to Link until the map loads.
+ *
+ * Override age (warps menu): a map whose GameBancParam has IsForceSwitchChildOrAdult sets the age on entry; the load
+ * script (LoadBancImpl) and the scene setup (main+0x9B76A0 on 1.1.1) both skip that while
+ * DebugParam.IsSetChildhoodManually is on, and the load script turns it off after reading it, so it is written
+ * every frame from the warp until the new map has settled. */
 #include "age.h"
 
+#include "binds.h"
 #include "data.h"
 #include "gamedata.h"
 #include "gfx.h"
+#include "link.h"
 #include "sys.h"
 #include "warp.h"
 
 #define F_IS_CHILDHOOD 0xCEA220D3u /* Sequence_IsChildhood */
 #define F_OTHER_WEAPON 0xA1F7EE2Bu /* PlayerStatus.AnotherEraEquipWeapon */
 #define F_OTHER_SHIELD 0x2342B619u /* PlayerStatus.AnotherEraEquipShield */
+#define F_SET_CHILD_MANUALLY 0x86724737u /* DebugParam.IsSetChildhoodManually */
+
+/* how long the override stays on: frames after the game reserved the map (a load measured ~640 on 1.1.1),
+ * and at most frames after the warp stopped waiting (for its event, or for an exit) */
+#define OVERRIDE_AGE_AFTER_RESERVED 900
+#define OVERRIDE_AGE_MAX_FRAMES     2400
 
 static int wanted_age = -1; /* -1: follow the game's */
+static int override_age = -1; /* -1: disabled, the map decides */
+static bool holding_override;
+/* frames: the last one the warp was still waiting, and when it was done (0 until then) */
+static uint32_t hold_started, hold_reserved;
 
 int age_current(void)
 {
@@ -75,10 +92,18 @@ static const warp_map_t *find_map(const char *name)
   return 0;
 }
 
-/* The version of map `name` for `age`, into out: X_Child <-> X_Adult (X_Adult_Alternative -> X_Child).
- * False if the map has an age and its other version isn't known. */
+/* The version of map `name` for `age`, into out: X_Child <-> X_Adult (X_Adult_Alternative -> X_Child), and
+ * HyruleCastle <-> GanonCastle, the castle grounds as a child and as an adult (the market's exit there leads to
+ * one or the other by age). False if the map has an age and its other version isn't known, and for a child in
+ * DinolfosStage, a crater room that makes Link an adult on entry (its GameBancParam is DeathMountainCrater_Adult's). */
 static bool age_version(const char *name, int age, char *out, int len)
 {
+  if (str_equal(name, "HyruleCastle") || str_equal(name, "GanonCastle")) {
+    snprintf(out, len, "%s", age == AGE_CHILD ? "HyruleCastle" : "GanonCastle");
+    return true;
+  }
+  if (age == AGE_CHILD && str_equal(name, "DinolfosStage"))
+    return false;
   const char *age_suffix = name;
   for (const char *p = name; *p; p++)
     if (starts_with(p, "_Child") || starts_with(p, "_Adult")) {
@@ -96,6 +121,12 @@ static bool age_version(const char *name, int age, char *out, int len)
   }
   snprintf(out, len, "%.*s%s", (int)(age_suffix - name), name, age == AGE_CHILD ? "_Child" : "_Adult");
   return find_map(out) != 0;
+}
+
+bool age_map_has_version(const char *name, int age)
+{
+  char out[GD_STR_LEN];
+  return age_version(name, age, out, sizeof(out));
 }
 
 /* The spawn to reload map at: the start point Link last arrived at, else an entrance an exit leads
@@ -161,16 +192,38 @@ static warp_map_t unlisted_map;
 static spawn_t unlisted_spawn;
 static char unlisted_name[GD_STR_LEN], unlisted_pos[GD_STR_LEN];
 
+static bool reload_target(const char *name, const char *last_start, bool allow_fallback_pos,
+                          const warp_map_t **map_out, const spawn_t **spawn_out)
+{
+  const warp_map_t *map = find_map(name);
+  const spawn_t *spawn = 0;
+  if (map) {
+    spawn = find_reload_spawn(map, last_start);
+  } else if ((last_start && last_start[0]) || allow_fallback_pos) {
+    /* a map the warps don't list (houses, shops...): its last start point, arriving as from a
+     * warp song (no starter actor needed) */
+    snprintf(unlisted_name, sizeof(unlisted_name), "%s", name);
+    snprintf(unlisted_pos, sizeof(unlisted_pos), "%s", (last_start && last_start[0]) ? last_start : "StartPos_00");
+    unlisted_map = (warp_map_t){ unlisted_name, unlisted_name, WC_OTHER, 0, 0, 0 };
+    unlisted_spawn = (spawn_t){ unlisted_pos, unlisted_pos, "Dm_SY_BancChangeArrive", 0 };
+    map = &unlisted_map;
+    spawn = &unlisted_spawn;
+  }
+  *map_out = map;
+  *spawn_out = spawn;
+  return map && spawn;
+}
+
 void age_reload_map(void)
 {
   const char *current_map = gd_get_str(GD_STR_MAP);
   const char *last_start = gd_get_str(GD_STR_SPAWN);
   int current_age = age_current();
-  int age = age_wanted();
   if (!current_map || !current_map[0] || current_age < 0) {
     gfx_notice("can't reload: game data not found");
     return;
   }
+  int age = age_wanted();
   char name[GD_STR_LEN];
   if (!age_version(current_map, age, name, sizeof(name))) {
     gfx_notice(age == AGE_CHILD ? "this map has no child version" : "this map has no adult version");
@@ -178,21 +231,9 @@ void age_reload_map(void)
   }
   log_printf("reload: %s -> %s, last start point \"%s\", age %d -> %d", current_map, name,
              last_start ? last_start : "?", current_age, age);
-  const warp_map_t *map = find_map(name);
-  const spawn_t *spawn = 0;
-  if (map) {
-    spawn = find_reload_spawn(map, last_start);
-  } else if (last_start && last_start[0]) {
-    /* a map the warps don't list (houses, shops...): its last start point, arriving as from a
-     * warp song (no starter actor needed) */
-    snprintf(unlisted_name, sizeof(unlisted_name), "%s", name);
-    snprintf(unlisted_pos, sizeof(unlisted_pos), "%s", last_start);
-    unlisted_map = (warp_map_t){ unlisted_name, unlisted_name, WC_OTHER, 0, 0, 0 };
-    unlisted_spawn = (spawn_t){ unlisted_pos, unlisted_pos, "Dm_SY_BancChangeArrive", 0 };
-    map = &unlisted_map;
-    spawn = &unlisted_spawn;
-  }
-  if (!map || !spawn) {
+  const warp_map_t *map;
+  const spawn_t *spawn;
+  if (!reload_target(name, last_start, false, &map, &spawn)) {
     gfx_notice("can't reload: no start point known for this map");
     return;
   }
@@ -210,8 +251,135 @@ void age_reload_map(void)
   warp_arm(map, spawn);
 }
 
+bool age_warp_to_silent(const char *name, const char *last_start, bool have_pos)
+{
+  const warp_map_t *map;
+  const spawn_t *spawn;
+  if (!name || !name[0] || !reload_target(name, last_start, have_pos, &map, &spawn))
+    return false;
+  log_printf("reload: %s, start point \"%s\" (memfile load)", name, spawn->pos);
+  wanted_age = -1; /* the caller's game data says the age */
+  undo_age = -1;
+  return warp_arm_silent(map, spawn);
+}
+
+int age_override(void)
+{
+  return override_age;
+}
+
+static void hold_override(bool on)
+{
+  if (holding_override == on)
+    return;
+  holding_override = on;
+  gd_set_bool(F_SET_CHILD_MANUALLY, on);
+  log_printf("override age: override %s", on ? "on" : "off");
+}
+
+void age_set_override(int age)
+{
+  override_age = age == AGE_CHILD || age == AGE_ADULT ? age : -1;
+  if (override_age < 0) /* turned off with a warp still waiting: its map's own age rule applies again */
+    hold_override(false);
+}
+
+/* Give Link `age` now (the data is put back if the warp never happens: age_frame) and keep
+ * DebugParam.IsSetChildhoodManually on through the map load that follows, so the map loads at that age whatever
+ * age it was made for */
+static void force_age(int age, int current_age)
+{
+  if (age != current_age) {
+    if (undo_age < 0) {
+      undo_age = current_age;
+      snprintf(undo_tunic, sizeof(undo_tunic), "%s", gd_get_str(GD_STR_TUNIC) ? gd_get_str(GD_STR_TUNIC) : "");
+      snprintf(undo_boots, sizeof(undo_boots), "%s", gd_get_str(GD_STR_BOOTS) ? gd_get_str(GD_STR_BOOTS) : "");
+    } else if (age == undo_age) {
+      undo_age = -1;
+    }
+    apply_age(age);
+  }
+  wanted_age = -1;
+  hold_started = frame_counter();
+  hold_reserved = 0;
+  holding_override = false;
+  hold_override(true);
+}
+
+void age_prepare_warp(void)
+{
+  if (override_age < 0) {
+    hold_override(false);
+    return;
+  }
+  int current_age = age_current();
+  if (current_age < 0) {
+    gfx_notice("override age: game data not found");
+    return;
+  }
+  force_age(override_age, current_age);
+}
+
+bool age_reload_map_as(int age)
+{
+  const char *current_map = gd_get_str(GD_STR_MAP);
+  const char *last_start = gd_get_str(GD_STR_SPAWN);
+  int current_age = age_current();
+  if (!current_map || !current_map[0] || current_age < 0) {
+    gfx_notice("can't reload: game data not found");
+    return false;
+  }
+  char name[GD_STR_LEN];
+  snprintf(name, sizeof(name), "%s", current_map); /* reload_target may keep a pointer: not the game's string */
+  const warp_map_t *map;
+  const spawn_t *spawn;
+  if (!reload_target(name, last_start, false, &map, &spawn)) {
+    gfx_notice("can't reload: no start point known for this map");
+    return false;
+  }
+  if (!(last_start && last_start[0])) { /* he came by a warp from the menu: back to that spawn, not the map's first */
+    const warp_map_t *warped_map;
+    const spawn_t *warped_spawn = warp_last_target(&warped_map);
+    if (warped_spawn && warped_map && str_equal(warped_map->name, name)) {
+      map = warped_map;
+      spawn = warped_spawn;
+    }
+  }
+  log_printf("reload: %s as %s at %s, last start point \"%s\", age %d -> %d", name,
+             age == AGE_CHILD ? "child" : "adult", spawn->pos, last_start ? last_start : "?", current_age, age);
+  force_age(age == AGE_CHILD ? AGE_CHILD : AGE_ADULT, current_age);
+  warp_arm(map, spawn);
+  return true;
+}
+
+/* keep the override on until the new map has settled, or the warp was given up */
+static void override_age_frame(void)
+{
+  if (!holding_override)
+    return;
+  uint32_t now = frame_counter();
+  if (warp_pending()) /* the warp still waits (for its event, or for an exit: warp.c's WARP_TIMEOUT_FRAMES) */
+    hold_started = now;
+  if (warp_abandoned() || now - hold_started > OVERRIDE_AGE_MAX_FRAMES) {
+    hold_override(false);
+    return;
+  }
+  if (!hold_reserved && !warp_pending() && warp_requested())
+    hold_reserved = now ? now : 1;
+  if (hold_reserved && now - hold_reserved > OVERRIDE_AGE_AFTER_RESERVED) {
+    hold_override(false);
+    return;
+  }
+  gd_set_bool(F_SET_CHILD_MANUALLY, true); /* the load script turns it off once it has read it */
+}
+
 void age_frame(void)
 {
+  override_age_frame();
+  if (cmd_pressed(CMD_RELOAD_MAP)) { /* unbound unless given buttons (settings > rebind commands) */
+    gfx_logf("reload map (%s)", age_wanted() == AGE_ADULT ? "adult" : "child");
+    age_reload_map();
+  }
   if (undo_age < 0 || warp_pending())
     return;
   if (warp_abandoned() && age_current() >= 0 && age_current() != undo_age) {

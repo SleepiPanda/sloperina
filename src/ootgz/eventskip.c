@@ -14,6 +14,7 @@
 
 #include <stdint.h>
 
+#include "binds.h"
 #include "gfx.h"
 #include "sys.h"
 #include "z64hd.h"
@@ -83,6 +84,27 @@ static void flow_name(uintptr_t flow, char *out)
   if (!n)
     out[n++] = '?';
   out[n] = 0;
+}
+
+bool eventskip_flow_name(char out[EVENTSKIP_NAME_MAX])
+{
+  _Static_assert(EVENTSKIP_NAME_MAX == NAME_MAX, "eventskip.h's name size");
+  out[0] = 0;
+  uintptr_t event = next(manager(), MGR_EVENT);
+  if (!event)
+    return false;
+  uintptr_t flows_at = event + z64hd_game->event_flows;
+  uintptr_t flows = next(event, (intptr_t)z64hd_game->event_flows);
+  uint32_t count, current;
+  if (!flows || !sys_read32(flows_at + FLOW_COUNT, &count) || !sys_read32(flows_at + FLOW_INDEX, &current))
+    return false;
+  if ((int32_t)count < 1 || count > MAX_FLOWS || current >= count || !sys_mapped(flows + current * 8, 8, SYS_PERM_R))
+    return false;
+  uintptr_t flow = sys_ptr(flows + current * 8);
+  if (!flow || !next(flow, FLOW_NAME))
+    return false;
+  flow_name(flow, out);
+  return true;
 }
 
 static skip_result_t skip_flow(uintptr_t flow, uint32_t i, uint32_t count, uint32_t current, bool log)
@@ -187,8 +209,17 @@ bool eventskip_start(void)
   return true;
 }
 
+bool eventskip_end_now(void)
+{
+  if (!eventskip_known() || !eventskip_running())
+    return false;
+  return end_event() || skip_all(false) == SKIP_TAKEN;
+}
+
 void eventskip_frame(void)
 {
+  if (cmd_pressed(CMD_END_CUTSCENE)) /* unbound unless given buttons (settings > rebind commands) */
+    eventskip_start();
   if (!waiting)
     return;
   uintptr_t m = manager();

@@ -15,9 +15,33 @@
 #include "font.h"
 #include "cheats.h"
 #include "z64hd.h"
+#include "airwall.h"
+#include "binds.h"
+#include "enemyhp.h"
+#include "flaglog.h"
+#include "gameimage.h"
+#include "input.h"
+#include "menus.h"
+#include "savebackup.h"
+#include "savepos.h"
+#include "swkbd.h"
+#include "voidmap.h"
+#include "guardview.h"
+#include "interactview.h"
+#include "hitview.h"
+#include "lock.h"
+#include "drownview.h"
+#include "timeofday.h"
+#include "cct.h"
+#include "levitate.h"
 
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(float) == 4, "requires a 64-bit host with f32");
 _Static_assert(W_X == 0 && W_AIRWALL == 16 && W_JS_HEIGHT == 17, "keep saved watch IDs stable");
+_Static_assert(W_SAFETY == 18 && W_SAFETY_FLAGS == 19 && W_TIME_OF_DAY == 20 && W_DOOR_CLOSE == 21 && W_DROWN == 22 && W_FADE_OUT == 23 &&
+                   W_RESPAWN == 24 && W_DROWN_STATE == 25 && W_RESPAWN_X == 26 && W_RESPAWN_Y == 27 &&
+                   W_RESPAWN_Z == 28 && W_AGE == 29 && W_NEXT_MAP == 30 && W_EXIT_AGE == 31 && W_CONTROL == 32 &&
+                   W_COUNT == 33,
+               "keep saved watch IDs stable");
 
 uintptr_t z64hd_main;
 static const struct z64hd_build test_build; /* no build: the version-specific paths stay off */
@@ -26,6 +50,40 @@ bool enemy_hp_shown;
 bool cheats[CHEAT_COUNT], frame_advance, pause_display, warp_arrival_cutscenes;
 bool levitate_enabled, levitate_through_walls, airwalls_shown, airwalls_push, airwalls_block, airwalls_all;
 int frame_advance_button, levitate_speed = 5, levitate_move_speed = 5;
+/* The settings of features that need the game (their own files read its memory), as those files start them, so
+ * settings.c and the menu see them as they would at boot. The command binds are the real binds.c (linked). */
+bool airwalls_xray, enemy_hp_xray, frame_advance_in_pause, hide_over_item_wheel, hide_in_game_menus = true;
+bool hide_world_over_item_wheel;
+bool flaglog_enabled, flaglog_status_enabled, flaglog_story_enabled, savepos_shown, savepos_load = true;
+bool save_backup_enabled, save_backup_location, save_backup_hard_numbered = true, swkbd_enabled = true;
+int save_backup_kinds = SAVE_BACKUP_BOTH;
+bool voidmap_shown, voidmap_ground, voidmap_deadly = true, voidmap_ring = true, voidmap_shift = true, voidmap_areas = true, voidmap_bounds = true, voidmap_xray;
+bool hsstore_shown;
+bool remote_enabled;
+bool placer_take_link, tools_show_watches, tools_show_input; /* settings.c: the explorer's and the tools' settings */
+bool freecam_show_watches, markers_beam, markers_shown; /* settings.c: watches in the free camera, the markers */
+bool tod_get(uint32_t *seconds) { (void)seconds; return false; } /* no game clock here */
+/* what the per-watch locks reach besides memory (position axes, drowning, time, facing, y speed): unused here */
+bool lock_available(void) { return false; }
+bool lock_is_set(lock_axis_t axis) { (void)axis; return false; }
+void lock_set(lock_axis_t axis, bool on) { (void)axis; (void)on; }
+bool drownview_address(uintptr_t *addr, int *mw_type) { (void)addr; (void)mw_type; return false; }
+bool drownview_lock_set(bool on) { (void)on; return false; }
+bool drownview_is_locked(void) { return false; }
+bool tod_address(uintptr_t *addr) { (void)addr; return false; }
+bool tod_set(uint32_t seconds) { (void)seconds; return false; }
+bool interactview_door_address(uintptr_t *addr) { (void)addr; return false; }
+bool cct_velocity(uintptr_t expected_actor, vec3f_t *out) { (void)expected_actor; (void)out; return false; }
+bool cct_set_vertical_velocity(uintptr_t expected_actor, float y) { (void)expected_actor; (void)y; return false; }
+bool link_facing(double *fx, double *fz) { (void)fx; (void)fz; return false; }
+bool link_record_turn(double radians) { (void)radians; return false; }
+static char archive_folder[SAVE_FOLDER_LEN];
+const char *savebackup_archive_folder(void) { return archive_folder; }
+void savebackup_set_archive_folder(const char *f) { snprintf(archive_folder, sizeof(archive_folder), "%s", f); }
+bool gameimage_lost(int picture) { (void)picture; return true; } /* no game pictures here: the menu draws text */
+int input_controller(void) { return INPUT_PRO; }
+
+#define SAVE_GAP (2 * GAME_FPS) /* settings.c's SAVE_GAP_FRAMES: frames between settings writes */
 
 static uintptr_t actor, first, player, base;
 static uint32_t value;
@@ -102,6 +160,19 @@ bool input_combo(uint32_t mask) { (void)mask; return false; }
 void input_sticks(int32_t *a, int32_t *b, int32_t *c, int32_t *d) { *a = *b = *c = *d = 0; }
 const char *gd_get_str(int field) { (void)field; return "test"; }
 void airwall_link_text(char *buf, int len) { snprintf(buf, len, "outside"); }
+/* agewatch.c isn't part of this test */
+void agewatch_age_text(char *buf, int len) { snprintf(buf, len, "-"); }
+void agewatch_next_map_text(char *buf, int len) { snprintf(buf, len, "-"); }
+void agewatch_exit_age_text(char *buf, int len) { snprintf(buf, len, "-"); }
+void agewatch_control_text(char *buf, int len) { snprintf(buf, len, "-"); }
+void interactview_door_text(char *buf, int len) { snprintf(buf, len, "closed"); }
+void drownview_text(int which, char *buf, int len) { (void)which; snprintf(buf, len, "-"); }
+bool drownview_is_watch(int id) { return id >= W_DROWN && id <= W_RESPAWN_Z; }
+bool drownview_respawn_point(float out[3]) { (void)out; return false; }
+bool guardview_shown, guardview_paths; /* settings.c saves scene > environment's guards and actors options */
+bool interactview_shown, interactview_parts[IV_PARTS];
+bool hitview_shown, hitview_link_only, hitview_xray, hitview_guard; /* and its hitboxes options */
+int hitview_style[HV_PARTS];
 const char *T(const char *s) { return s; }
 const char *TF(const char *s) { return s; }
 void lang_init(void) {}
@@ -111,8 +182,7 @@ void log_printf(const char *fmt, ...) { (void)fmt; }
 size_t log_take_pending(char *out, size_t n) { (void)out; (void)n; return 0; }
 
 /* Only settings.ini is kept, in memory; never opens the user's real files. */
-nn_result_t fs_mount_sd(const char *s) { (void)s; return !sd_available; }
-nn_result_t fs_mount_sd_debug(const char *s) { return fs_mount_sd(s); }
+bool sdfs_mount(void) { return sd_available; }
 nn_result_t fs_create_dir(const char *s) { (void)s; return 0; }
 nn_result_t fs_create_file(const char *s, int64_t n) { (void)s; (void)n; return 0; }
 nn_result_t fs_delete_file(const char *s) { (void)s; return 0; }
@@ -197,7 +267,7 @@ static void test_settings(void)
   watch_set_hidden(3, true);
   watch_set_label(3, "custom JS");
   watch_move(3, -1);
-  for (int i = 0; i < 60; i++) settings_frame(false);
+  for (int i = 0; i < SAVE_GAP; i++) settings_frame(false);
   assert(strstr(settings, "17:0:1") && strstr(settings, "watch_label_17=custom JS"));
   watch_set_list(NULL, 0);
   settings_load();
@@ -205,7 +275,7 @@ static void test_settings(void)
   assert(!strcmp(watch_list[2].label, "custom JS"));
   assert(!watch_add(W_JS_HEIGHT));
   watch_remove(2);
-  for (int i = 0; i < 60; i++) settings_frame(false);
+  for (int i = 0; i < SAVE_GAP; i++) settings_frame(false);
   settings_load();
   assert(watch_count == 4 && watch_list[3].id == W_JS_HEIGHT); /* permanent after restart */
   assert(!watch_list[3].hidden);
@@ -224,7 +294,7 @@ static void test_settings(void)
   settings_load();
   assert(levitate_speed == 0);
   watch_set_label(0, "save hover"); /* trigger settings save */
-  for (int i = 0; i < 60; i++) settings_frame(false);
+  for (int i = 0; i < SAVE_GAP; i++) settings_frame(false);
   assert(strstr(settings, "levitate_speed=0\n"));
   levitate_speed = 4;
   settings_load();
@@ -268,27 +338,28 @@ static void test_hud(const char *image)
   watches_frame(false);
   gfx_frame();
   const gfx_screen_t *s = gfx_published();
-  assert(s && s->panel[1].rows == 1);
+  assert(s && s->panel[1].rows == 2); /* the "watches" header (on by default), then the watch */
   const gfx_panel_t *p = &s->panel[1];
-  assert(!strncmp(p->ch[0], "jump height  Max", 16));
-  js_height_lock = true;
+  assert(!strncmp(p->ch[0], "watches", 7));
+  assert(!strncmp(p->ch[1], "jump height  Max", 16));
+  watch_list[0].locked = true; /* shown locked; locked_size 0 writes nothing (test_reset_lock writes) */
   watches_frame(false);
   gfx_frame();
   p = &gfx_published()->panel[1];
-  assert(!strncmp(p->ch[0], "jump height\x80 Max", 16));
+  assert(!strncmp(p->ch[1], "jump height\x80 Max", 16));
   char label[24];
   watch_entry_label(&watch_list[0], label, sizeof(label));
   assert(!strcmp(label, "jump height")); /* status must not enter the rename field */
   watch_set_label(0, "abcdefghijkl");
   watch_entry_display_label(&watch_list[0], label, sizeof(label));
-  assert(!strcmp(label, "abcdefghij \x80"));
+  assert(!strcmp(label, "abcdefghijk\x80")); /* cut to fit the lock in the label column */
   assert(!strcmp(watch_list[0].label, "abcdefghijkl"));
   watch_set_label(0, "");
   render_panel(p, image);
-  js_height_lock = false;
+  watch_list[0].locked = false;
   watches_frame(false);
   gfx_frame();
-  assert(!strncmp(gfx_published()->panel[1].ch[0], "jump height  Max", 16));
+  assert(!strncmp(gfx_published()->panel[1].ch[1], "jump height  Max", 16));
   watch_set_hidden(0, true);
   watches_frame(false);
   gfx_frame();
@@ -335,7 +406,7 @@ static void test_menu_filler(const char *image)
 
 static void test_reset_lock(void)
 {
-  assert(!js_height_lock); /* off by default */
+  assert(watch_list[0].id == W_JS_HEIGHT && !watch_entry_is_locked(&watch_list[0])); /* off by default */
   float live[3] = { 123.0f, 42.5f, -123.0f };
   float next[3] = { 321.0f, 11.5f, -321.0f };
   chain(UINT64_C(0x2500000000), 0);
@@ -350,7 +421,8 @@ static void test_reset_lock(void)
   watches_frame(false);
   assert(live[1] == 43.2f);
 
-  js_height_lock = true;
+  assert(js_height_reset() && watch_toggle_lock(0)); /* the lock holds the value it found: Max */
+  assert(watch_entry_is_locked(&watch_list[0]));
   watches_shown = false;
   watches_frame(false);
   assert(live[1] == FLT_MAX); /* enforced with HUD hidden */
@@ -361,11 +433,6 @@ static void test_reset_lock(void)
   live[1] = 45.0f;
   watches_frame(false);
   assert(live[1] == FLT_MAX); /* enforced with the individual watch hidden */
-  watch_remove(0);
-  live[1] = 46.0f;
-  watches_frame(false);
-  assert(live[1] == FLT_MAX); /* removing the readout does not silently unlock it */
-
   live[1] = 47.0f;
   writable = false;
   assert(!js_height_reset());
@@ -394,15 +461,24 @@ static void test_reset_lock(void)
   watches_frame(false);
   assert(next[1] == FLT_MAX && live[1] == 47.0f);
   assert(live[0] == 123.0f && live[2] == -123.0f && next[0] == 321.0f && next[2] == -321.0f);
-  js_height_lock = false;
+  assert(watch_toggle_lock(0) && !watch_entry_is_locked(&watch_list[0]));
   next[1] = 12.2f;
   watches_frame(false);
-  assert(next[1] == 12.2f); /* disabling stops all writes */
-  puts("PASS: reset/lock, exact four-byte writes, read-only/invalid targets, relocation, hidden HUD, unlock");
+  assert(next[1] == 12.2f); /* unlocking stops all writes */
+  assert(watch_toggle_lock(0)); /* a lock holds whatever value it finds */
+  next[1] = 13.0f;
+  watches_frame(false);
+  assert(next[1] == 12.2f);
+  watch_remove(0);
+  next[1] = 14.0f;
+  watches_frame(false);
+  assert(next[1] == 14.0f); /* the lock is the watch's: removing the watch ends it */
+  puts("PASS: reset/lock, exact four-byte writes, read-only/invalid targets, relocation, hidden HUD, unlock, remove");
 }
 
 int main(int argc, char **argv)
 {
+  binds_reset(); /* as the module's first frame does, before settings_load */
   assert(watches_shown && watch_count == 7 && watch_list[6].id == W_JS_HEIGHT && !watch_list[6].hidden);
   int n, current;
   const char *const *types = watch_entry_types(&watch_list[6], &n, &current);

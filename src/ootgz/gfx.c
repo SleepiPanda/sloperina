@@ -65,10 +65,30 @@ void gfx_text(int col, int row, gfx_style_t style, const char *s)
   put_text(&menu_panel, col, row, style, s);
 }
 
+int gfx_position(int col, int row, const char *heading, const float pos[3])
+{
+  static const char axes[3] = { 'x', 'y', 'z' };
+  gfx_text(col, row, GFX_DIM, heading); /* a heading, as the menu draws one */
+  gfx_row(row++, GFX_ROW_HEADING);
+  for (int i = 0; i < 3; i++, row++) { /* its lines, indented under it */
+    char line[32];
+    snprintf(line, sizeof(line), "%c %9.2f", axes[i], (double)pos[i]); /* one width: the panel doesn't jump */
+    gfx_text(col + 2, row, GFX_NORMAL, line);
+    gfx_row(row, GFX_ROW_LINE | GFX_ROW_INDENT);
+  }
+  return row;
+}
+
 void gfx_row(int row, int kind)
 {
   if (row >= 0 && row < GFX_ROWS)
     menu_panel.kind[row] = (uint8_t)kind;
+}
+
+void gfx_row_squeeze(int row, int col)
+{
+  if (row >= 0 && row < GFX_ROWS && col > 0 && col < 256)
+    menu_panel.squeeze_from[row] = (uint8_t)col;
 }
 
 void gfx_row_value(int row, const char *shown, const char *widest)
@@ -100,7 +120,21 @@ void gfx_inner_scroll(int row, int rows, int items, int top)
   menu_panel.inner_top = (uint16_t)top;
 }
 
+void gfx_inner_widest(const char *s, int indent)
+{
+  snprintf(menu_panel.inner_widest, sizeof(menu_panel.inner_widest), "%s", s ? s : "");
+  menu_panel.inner_indent = (uint8_t)indent;
+}
+
 void gfx_end(void) {}
+
+static char guide_text[GFX_HINT_LEN];
+bool gfx_hide_watches, gfx_hide_input;
+
+void gfx_guide(const char *s)
+{
+  snprintf(guide_text, sizeof(guide_text), "%s", s ? s : "");
+}
 
 void gfx_clear(void)
 {
@@ -367,6 +401,7 @@ static char plain_char(char ch)
     case GFX_ICON_DOWN: return 'v';
     case GFX_ICON_ADD: return '+';
     case (char)GFX_ICON_LOCK: return 'L';
+    case (char)GFX_ICON_UNLOCK: return 'U';
     case GFX_ICON_LEFT: return '<';
     case GFX_ICON_RIGHT: return '>';
     case 0:
@@ -463,6 +498,8 @@ static void measure_panel(gfx_panel_t *panel)
   hash = hash_mix(hash, panel->scroll_items);
   hash = hash_mix(hash, (uint32_t)panel->inner_row << 24 ^ (uint32_t)panel->inner_rows << 16 ^ panel->inner_top);
   hash = hash_mix(hash, panel->inner_items);
+  for (const char *v = panel->inner_widest; *v; v++)
+    hash = hash_mix(hash, (uint8_t)*v ^ 0x200u);
   panel->hash = hash ? hash : 1;
 }
 
@@ -487,6 +524,8 @@ void gfx_frame(void)
   measure_panel(&screen->panel[PANEL_HUD]);
   memset(&hud_panel, 0, sizeof(hud_panel));
 
+  memcpy(screen->guide, guide_text, sizeof(screen->guide)); /* drawn afresh each frame, as the watches */
+  guide_text[0] = 0;
   build_log(&screen->panel[GFX_PANEL_LOG]);
   measure_panel(&screen->panel[GFX_PANEL_LOG]);
   screen->panel[GFX_PANEL_INPUT] = input_panel;
@@ -498,7 +537,11 @@ void gfx_frame(void)
     memset(&screen->panel[GFX_PANEL_INPUT], 0, sizeof(screen->panel[GFX_PANEL_INPUT]));
   }
 
-  bool anything = screen->panel[PANEL_MENU].rows || screen->panel[PANEL_HUD].rows ||
+  if (gfx_hide_watches)
+    memset(&screen->panel[PANEL_HUD], 0, sizeof(screen->panel[PANEL_HUD]));
+  if (gfx_hide_input)
+    memset(&screen->panel[GFX_PANEL_INPUT], 0, sizeof(screen->panel[GFX_PANEL_INPUT]));
+  bool anything = screen->guide[0] || screen->panel[PANEL_MENU].rows || screen->panel[PANEL_HUD].rows ||
                   screen->panel[GFX_PANEL_LOG].rows || screen->panel[GFX_PANEL_INPUT].rows;
   publish_set(&published, anything ? next : -1);
   if (!gfx_on_screen)

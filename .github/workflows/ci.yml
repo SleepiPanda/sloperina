@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build and stage install trees
+        run: ./docker-make dist
+
+      - name: Set artifact names
+        id: stage
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "artifact_name=sloperinaGZ-pr-${{ github.event.pull_request.number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact_name=sloperinaGZ-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload build artifact
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.artifact_name }}
+          path: dist/exefs/
+          if-no-files-found: error
+
+      - name: Upload subsdk1 console artifact
+        id: upload-console
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.artifact_name }}-console
+          path: dist/console/exefs/
+          if-no-files-found: error
+
+      - name: Comment artifact link on PR
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT_NAME: ${{ steps.stage.outputs.artifact_name }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          CONSOLE_ARTIFACT_URL: ${{ steps.upload-console.outputs.artifact-url }}
+        with:
+          script: |
+            const marker = '<!-- sloperinaGZ-pr-artifact -->';
+            const artifactName = process.env.ARTIFACT_NAME;
+            const artifactUrl = process.env.ARTIFACT_URL;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              `### Build Artifact Ready`,
+              `- **Standard (\`subsdk9\`):** [${artifactName}.zip](${artifactUrl})`,
+              `- **Console (\`subsdk1\`):** [${artifactName}-console.zip](${process.env.CONSOLE_ARTIFACT_URL})`,
+              `- **Commit:** \`${sha}\``,
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === 'Bot' && c.body?.includes(marker)
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }

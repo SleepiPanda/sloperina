@@ -43,6 +43,30 @@ static void expands(const char *in, const char *want)
   char buf[256];
   const char *out = binds_expand(in, buf, sizeof(buf));
   if (strcmp(out, want)) {
+  /* binds_fire (remote.h): pressed this frame without its buttons, held for the frames asked, even while the
+   * command doesn't apply; the controller's own press of it still works meanwhile */
+  binds_reset();
+  frame(0);
+  binds_fire(CMD_SAVEPOS, 0);
+  assert(cmd_pressed(CMD_SAVEPOS) && cmd_repeat(CMD_SAVEPOS) && cmd_active(CMD_SAVEPOS));
+  frame(0);
+  assert(!cmd_pressed(CMD_SAVEPOS) && !cmd_active(CMD_SAVEPOS) && !cmd_held(CMD_SAVEPOS));
+  binds_set_enabled(CMD_RISE, false);
+  binds_fire(CMD_RISE, 2);
+  assert(cmd_pressed(CMD_RISE) && cmd_held(CMD_RISE));
+  frame(0);
+  assert(!cmd_pressed(CMD_RISE) && cmd_held(CMD_RISE) && cmd_active(CMD_RISE));
+  frame(0);
+  assert(cmd_held(CMD_RISE));
+  frame(0);
+  assert(!cmd_held(CMD_RISE) && !cmd_active(CMD_RISE));
+  binds_set_enabled(CMD_RISE, true);
+  binds_fire(CMD_COUNT, 0); /* not a command: nothing */
+  frame(BTN_R);
+  frame(BTN_R | BTN_DUP);
+  assert(cmd_pressed(CMD_SAVEPOS));
+  frame(0);
+
     printf("expand \"%s\": \"%s\", wanted \"%s\"\n", in, out, want);
     assert(0);
   }
@@ -256,6 +280,28 @@ int main(void)
     frame(0);
   name_is(binds[CMD_LOADPOS], "R + d-down");
   assert(binds_enabled);
+
+  /* reload map and end cutscene have no buttons of their own: unbound, so nothing pressed is ever them, until
+   * they're given some (settings > rebind commands, or bind_reload_map= in the settings file) */
+  binds_reset();
+  name_is(binds[CMD_RELOAD_MAP], "unbound");
+  name_is(binds[CMD_END_CUTSCENE], "unbound");
+  frame(0);
+  frame(0xFFFF); /* every button at once */
+  assert(!cmd_pressed(CMD_RELOAD_MAP) && !cmd_active(CMD_END_CUTSCENE) && !cmd_held(CMD_RELOAD_MAP));
+  frame(0);
+  assert(bind_parse("ZL + d-left", &binds[CMD_RELOAD_MAP]) && bind_parse("ZL + d-right", &binds[CMD_END_CUTSCENE]));
+  frame(BTN_ZL);
+  frame(BTN_ZL | BTN_DLEFT);
+  assert(cmd_pressed(CMD_RELOAD_MAP) && !cmd_pressed(CMD_END_CUTSCENE));
+  frame(0); /* d-left cancelled end cutscene's ZL: it starts again */
+  frame(BTN_ZL);
+  frame(BTN_ZL | BTN_DRIGHT);
+  assert(cmd_pressed(CMD_END_CUTSCENE) && !cmd_active(CMD_RELOAD_MAP));
+  frame(0);
+  expands("{reload_map} / {end_cutscene}", "ZL + d-left / ZL + d-right");
+  binds_reset();
+  name_is(binds[CMD_END_CUTSCENE], "unbound");
 
   puts("binds: all passed");
   return 0;
