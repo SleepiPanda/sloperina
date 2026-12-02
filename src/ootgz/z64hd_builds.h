@@ -38,8 +38,9 @@ static const struct z64hd_build z64hd_builds[] = {
     .version = "1.0.0",
     .build_id = "33FA6C2C23848282A77E8B88A0A93F4887C55920",
     .revision = 65536,
-    /* the base game's item event returns from AddPouch without the separate notification */
-    .absent = "pouch_notify pouch_notify_ptr",
+    /* the base game's item event returns from AddPouch without the separate notification;
+     * Master Quest AoC offsets are 1.1.1-only */
+    .absent = "pouch_notify pouch_notify_ptr aoc_mgr_ptr vt_aoc_mgr mq_set_mode mq_reverse_ptr",
     .nnmain = 0x11C1FB0,
     .mod0 = 0x3BE705C,
     .cave_start = 0x3BE6A00,
@@ -402,6 +403,12 @@ static const struct z64hd_build z64hd_builds[] = {
     .player_lift_anim = 0x30185B0,
     .bsa_set_action_verb = 0xC08F0,
     .ai_controller_update = 0xC2090,
+    /* Master Quest mode (aocmq.c): SeqOneShotSetMQMode (0x32E5480) checks byte +0xD8 of [main+aoc_mgr_ptr]
+     * (ctor 0xECFDB0, size 0x100) and updates scene comp 12, CaptionMgr, Disp mirror bit, and [main+mq_reverse_ptr] */
+    .aoc_mgr_ptr = 0x4E77E48,
+    .vt_aoc_mgr = 0x4BD86D0,
+    .mq_set_mode = 0x32E5480,
+    .mq_reverse_ptr = 0x4E766E8,
     .link_paths = {
       { 0x4E371D0, 0x480 }, { 0x4E94858, 0x2E0 }, { 0x4E935B8, 0xEF8 },
       { 0x4E94860, 0x328 }, { 0x4E94368, 0xD70 },
