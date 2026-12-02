@@ -403,7 +403,6 @@ static bool get_unused_mask(menu_item_t *it)
 static void set_unused_mask(menu_item_t *it, bool on)
 {
   unusedmask_set(on);
-  menu_close(); /* so the reload can be watched */
 }
 
 /* read-only lines; it->data is the text */
