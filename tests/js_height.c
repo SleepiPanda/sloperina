@@ -34,6 +34,7 @@
 #include "timeofday.h"
 #include "cct.h"
 #include "levitate.h"
+#include "aocmq.h"
 
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(float) == 4, "requires a 64-bit host with f32");
 _Static_assert(W_X == 0 && W_AIRWALL == 16 && W_JS_HEIGHT == 17, "keep saved watch IDs stable");
@@ -59,6 +60,7 @@ int save_backup_kinds = SAVE_BACKUP_BOTH;
 bool voidmap_shown, voidmap_ground, voidmap_deadly = true, voidmap_ring = true, voidmap_shift = true, voidmap_areas = true, voidmap_bounds = true, voidmap_xray;
 bool hsstore_shown;
 bool remote_enabled;
+bool aocmq_enabled;
 bool placer_take_link, tools_show_watches, tools_show_input; /* settings.c: the explorer's and the tools' settings */
 bool freecam_show_watches, markers_beam, markers_shown; /* settings.c: watches in the free camera, the markers */
 bool tod_get(uint32_t *seconds) { (void)seconds; return false; } /* no game clock here */

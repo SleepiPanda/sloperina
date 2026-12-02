@@ -13,6 +13,7 @@
  *      safe to call (give items, redraw screens...).
  */
 #include "age.h"
+#include "aocmq.h"
 #include "cheats.h"
 #include "gamedata.h"
 #include "gamefont.h"
@@ -569,6 +570,7 @@ static void frame(void)
   eventskip_frame();
   tod_frame();
   age_frame();
+  aocmq_frame();
   remake_frame();    /* beta: Link made again through the other age (remake.h) */
   gamepatch_frame(); /* beta: the search for copies of switched game files (gamepatch.h) */
   memfile_binds_frame(controls_taken);

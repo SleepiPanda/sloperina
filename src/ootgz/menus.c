@@ -16,6 +16,7 @@
 #include "swkbd.h"
 #include "build_info.h" /* made by the Makefile: BUILD_WHEN, BUILD_VERSION */
 #include "age.h"
+#include "aocmq.h"
 #include "gfx.h"
 #include "gameimage.h"
 #include "levitate.h"
@@ -5063,11 +5064,14 @@ static void build_markers(void)
   build_marker_edit();
 }
 
+static bool get_aocmq(menu_item_t *it) { return aocmq_enabled; }
+static void set_aocmq(menu_item_t *it, bool on) { aocmq_set(on); }
+
 static void build_debug(void)
 {
   build_pause_research();
   build_flaglog();
-  menu_init(&m_debug, "debug", 12);
+  menu_init(&m_debug, "debug", 13);
   menu_item_t *freecam = menu_add_check(&m_debug, "free camera", get_freecam, set_freecam, 0);
   if (freecam) /* no hint: its controls are in its own bar while it's on */
     freecam->log_label = "free camera:";
@@ -5085,6 +5089,13 @@ static void build_debug(void)
   menu_add_submenu(&m_debug, "flag logging", &m_flaglog);
   menu_add_submenu(&m_debug, "log", &m_log);
   menu_add_submenu(&m_debug, "story", &m_story);
+  if (aocmq_available()) {
+    menu_item_t *mq = menu_add_check(&m_debug, "force SeqQueryHasAoCMQ", get_aocmq, set_aocmq, 0);
+    if (mq) {
+      mq->hint = "sets the AoC Master Quest flag (+0xD8) so SeqQueryHasAoCMQ returns true";
+      mq->log_label = "force SeqQueryHasAoCMQ:";
+    }
+  }
   menu_item_t *to_title = menu_add_action(&m_debug, "return to title screen", act_return_to_title, 0);
   if (to_title) /* no hint: the menu shows all its lines without one */
     to_title->log_label = "return to title screen";

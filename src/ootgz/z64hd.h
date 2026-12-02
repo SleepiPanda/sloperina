@@ -286,6 +286,11 @@ struct z64hd_build {
   uint32_t player_lift_anim;
   uint32_t bsa_set_action_verb;
   uint32_t ai_controller_update;
+  /* AoC / Master Quest ownership manager (aocmq.c): [main+aoc_mgr_ptr] holds the 0x100-byte singleton
+   * (vtable main+vt_aoc_mgr) whose byte at +0xD8 is set to 1 when nn::aoc::ListAddOnContent reports index 1
+   * and read by SeqQueryHasAoCMQ (main+0x32FA710 on 1.1.1). Absent on 1.0.0. */
+  uint32_t aoc_mgr_ptr;
+  uint32_t vt_aoc_mgr;
   struct z64hd_link_path link_paths[5];
 };
 
