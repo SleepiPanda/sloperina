@@ -10,7 +10,9 @@
  * No item is such a mask, but Armor_Mask_Base (the masks' template, model Dummy, so unseen) is an actor. On load
  * the game equips the head armor PlayerStatus.EquipHeadArmor names (main+0x2DF6C80), unless a mask worn from a
  * button wins. So: learn the number while a real mask is worn, name Armor_Mask_Base and reload with no mask on,
- * then keep the number set while it's the head armor. Every change is logged ("unused mask:"). */
+ * then keep the number set while it's the head armor. Every change is logged ("unused mask:").
+ * In game (1.1.1): the Fairy-Kid Mask on gives 11 and off 0, while EquipHeadArmor still names it; with
+ * Armor_Mask_Base the game sets 11 itself after a while (it recomputes the number every frame). */
 #include "unusedmask.h"
 
 #include "age.h"
@@ -29,9 +31,7 @@ static const char unused_mask[] = "Armor_Mask_Base";
 static const char real_mask_prefix[] = "Armor_Child_Mask_";
 
 static bool enabled;
-static bool none_known;
-static int32_t none_value; /* the number with no head armor */
-static bool learned;
+static bool learned; /* a number seen while a real mask was on (0 is no mask) */
 static int32_t mask_value;
 static bool logged;
 static int32_t logged_value;
@@ -104,12 +104,8 @@ void unusedmask_frame(void)
     logged_value = *number;
     snprintf(logged_head, sizeof(logged_head), "%s", head);
   }
-  if (!head[0]) {
-    none_known = true;
-    none_value = *number;
-  }
-  if (starts_with(head, real_mask_prefix) && (!none_known || *number != none_value) &&
-      (!learned || mask_value != *number)) {
+  /* not 0: the head armor name stays after the mask comes off, the number goes back to 0 */
+  if (starts_with(head, real_mask_prefix) && *number != 0 && (!learned || mask_value != *number)) {
     learned = true;
     mask_value = *number;
     log_printf("unused mask: learned %d from %s", (int)mask_value, head);
