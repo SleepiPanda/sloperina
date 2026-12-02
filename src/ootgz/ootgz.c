@@ -15,6 +15,7 @@
 #include "age.h"
 #include "agewatch.h"
 #include "aocmq.h"
+#include "unusedmask.h"
 #include "cheats.h"
 #include "gamedata.h"
 #include "gamefont.h"
@@ -533,6 +534,7 @@ static void frame(void)
   sys_frame();
   flaglog_frame(false); /* what the game changed since the last frame, before this module changes anything */
   agewatch_frame(); /* the same: the game's own changes of age and map, logged */
+  unusedmask_frame(); /* the unused mask's "wearing a mask" number, learned and kept */
   command_context();
   input_update();
   remote_frame(false); /* a script's lines (remote.h), as if pressed or chosen now */
