@@ -16,6 +16,7 @@
 #include "swkbd.h"
 #include "build_info.h" /* made by the Makefile: BUILD_WHEN, BUILD_VERSION */
 #include "age.h"
+#include "unusedmask.h"
 #include "gfx.h"
 #include "gameimage.h"
 #include "levitate.h"
@@ -392,45 +393,15 @@ static void act_reload_map(menu_item_t *it)
   menu_close(); /* so the reload can be watched */
 }
 
-/* The unused mask (NpcCommon's Sub_Mask_Talk_OtherTruthMask_Message): an NPC gives its third amiibo line,
- * Mask_Amiibo02_Talk (message Mask_103), when Link wears a mask that is none of the nine the script knows. The game
- * has a generic mask actor no item gives, Armor_Mask_Base; this writes it as Link's head armor
- * (PlayerStatus.EquipHeadArmor) and reloads the map so he puts it on. Choosing it again takes it off. Not checked in
- * game: whether he can wear it and how it looks. */
-#define GD_STR_HEAD_ARMOR 0x59D9C7B3u /* PlayerStatus.EquipHeadArmor */
-static const char unused_mask[] = "Armor_Mask_Base"; /* not menu text */
-
-static bool wearing_unused_mask(void)
-{
-  const char *head = gd_get_str(GD_STR_HEAD_ARMOR);
-  if (!head)
-    return false;
-  for (int i = 0;; i++) {
-    if (head[i] != unused_mask[i])
-      return false;
-    if (!head[i])
-      return true;
-  }
-}
-
+/* the unused mask (unusedmask.c) */
 static bool get_unused_mask(menu_item_t *it)
 {
-  return wearing_unused_mask();
+  return unusedmask_on();
 }
 
 static void set_unused_mask(menu_item_t *it, bool on)
 {
-  if (age_current() != AGE_CHILD) {
-    gfx_notice("only young Link wears masks");
-    return;
-  }
-  if (!gd_set_str(GD_STR_HEAD_ARMOR, on ? unused_mask : "")) {
-    gfx_notice("can't: game data not found");
-    return;
-  }
-  log_printf("unused mask: head armor set to \"%s\", reloading the map", on ? unused_mask : "");
-  gfx_logf(on ? "unused mask on: reloading" : "unused mask off: reloading");
-  age_reload_map();
+  unusedmask_set(on);
   menu_close(); /* so the reload can be watched */
 }
 
