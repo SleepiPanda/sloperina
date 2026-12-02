@@ -5090,10 +5090,10 @@ static void build_debug(void)
   menu_add_submenu(&m_debug, "log", &m_log);
   menu_add_submenu(&m_debug, "story", &m_story);
   if (aocmq_available()) {
-    menu_item_t *mq = menu_add_check(&m_debug, "force SeqQueryHasAoCMQ", get_aocmq, set_aocmq, 0);
+    menu_item_t *mq = menu_add_check(&m_debug, "Master Quest mode", get_aocmq, set_aocmq, 0);
     if (mq) {
-      mq->hint = "sets the AoC Master Quest flag (+0xD8) so SeqQueryHasAoCMQ returns true";
-      mq->log_label = "force SeqQueryHasAoCMQ:";
+      mq->hint = "sets the AoC flag, IsLastSelectedMQMode, and calls SeqOneShotSetMQMode (1.1.1)";
+      mq->log_label = "Master Quest mode:";
     }
   }
   menu_item_t *to_title = menu_add_action(&m_debug, "return to title screen", act_return_to_title, 0);

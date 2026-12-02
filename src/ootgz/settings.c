@@ -9,7 +9,7 @@
  *   flag_log=0|1, flag_log_player_status=0|1, flag_log_story=0|1 (the flag log's three files, flaglog.h)
  *   hookshot_hook_shown=0|1 (draw the hookshot's hook and aim, hsstore.h)
  *   remote_control=0|1 (run the scripts written to remote/cmd.txt, remote.h)
- *   force_aoc_mq=0|1 (force SeqQueryHasAoCMQ to true by holding the AoC manager's +0xD8 byte at 1, aocmq.h)
+ *   force_aoc_mq=0|1 (enable Master Quest mode: AoC flag + IsLastSelectedMQMode + SeqOneShotSetMQMode, aocmq.h)
  *   hide_in_game_menus=0|1 (no watches, input display or log while the game's pause screen or map is open)
  *   hide_over_item_wheel=0|1 (the same while its item wheel is up)
  *   hide_world_over_item_wheel=0|1 (the world overlays fade out while the item wheel is up; on by default)

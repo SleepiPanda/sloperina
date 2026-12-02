@@ -286,11 +286,14 @@ struct z64hd_build {
   uint32_t player_lift_anim;
   uint32_t bsa_set_action_verb;
   uint32_t ai_controller_update;
-  /* AoC / Master Quest ownership manager (aocmq.c): [main+aoc_mgr_ptr] holds the 0x100-byte singleton
-   * (vtable main+vt_aoc_mgr) whose byte at +0xD8 is set to 1 when nn::aoc::ListAddOnContent reports index 1
-   * and read by SeqQueryHasAoCMQ (main+0x32FA710 on 1.1.1). Absent on 1.0.0. */
+  /* AoC / Master Quest mode (aocmq.c): [main+aoc_mgr_ptr] holds the 0x100-byte singleton (vtable
+   * main+vt_aoc_mgr) whose byte at +0xD8 is read by SeqQueryHasAoCMQ and SeqOneShotSetMQMode. mq_set_mode is
+   * SeqOneShotSetMQMode's work (node: [node+0x28] -> u8 bool; writes node+0x18), which sets scene comp 12 +0x150,
+   * CaptionMgr +0x91, Disp mirror bit 23, and [main+mq_reverse_ptr]+0x4C9 (1.1.1; absent on 1.0.0). */
   uint32_t aoc_mgr_ptr;
   uint32_t vt_aoc_mgr;
+  uint32_t mq_set_mode;
+  uint32_t mq_reverse_ptr;
   struct z64hd_link_path link_paths[5];
 };
 
